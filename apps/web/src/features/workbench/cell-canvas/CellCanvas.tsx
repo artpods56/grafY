@@ -307,6 +307,12 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
     portName: string,
     plugId: string,
   ) => void;
+  onOperatorReorderPlug?: (
+    cardId: string,
+    portName: string,
+    plugId: string,
+    toIndex: number,
+  ) => boolean | void;
   onOperatorToggleAppendix?: (cardId: string) => void;
   /** Preview in the Stage, including on a read-only canvas. */
   onOutputPortClick?: (
@@ -764,6 +770,7 @@ export function CellCanvas({
   onOperatorToggleConfigSection,
   onOperatorAddPlug,
   onOperatorRemovePlug,
+  onOperatorReorderPlug,
   onOperatorToggleAppendix,
   onOutputPortClick,
   onPlaceOutputPort,
@@ -3038,6 +3045,7 @@ export function CellCanvas({
             onRun={onOperatorRun}
             onAddPlug={editable ? onOperatorAddPlug : undefined}
             onRemovePlug={editable ? onOperatorRemovePlug : undefined}
+            onReorderPlug={editable ? onOperatorReorderPlug : undefined}
             onConfigChange={editable ? onOperatorConfigChange : undefined}
             onToggleConfigSection={onOperatorToggleConfigSection}
             onToggleAppendix={onOperatorToggleAppendix}

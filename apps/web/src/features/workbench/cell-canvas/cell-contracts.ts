@@ -356,6 +356,7 @@ export interface CellInstancePlugItem {
   label: string;
   connected: boolean;
   connectionMeta?: string | null;
+  connectionMetaTitle?: string;
 }
 
 export interface CellInstancePlugGroup {
@@ -366,6 +367,7 @@ export interface CellInstancePlugGroup {
   /** First cell rowOffset where this group's plugs begin. */
   startRowOffset: number;
   plugs: readonly CellInstancePlugItem[];
+  orderHint?: string;
   /** False when the step's settings own the plugs: none is added or removed by hand. */
   canAdd?: boolean;
 }

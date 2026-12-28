@@ -93,7 +93,7 @@ function sceneWithCards(cards: readonly unknown[]) {
  * one identity for the whole mount; the harness shares them the same way.
  */
 const sharedRefs = {
-  authoredDocumentRef: { current: { origins: [] } },
+  authoredDocumentRef: { current: { nodes: [] as unknown[], origins: [] } },
   localAuthoringEnabledRef: { current: true },
   presentationRoomSyncRef: {
     current: { submitMove: vi.fn(), submitMoveAnnotations: vi.fn() },
@@ -176,7 +176,11 @@ function makeInput(overrides: Record<string, unknown> = {}) {
       replaceArtifactCardRef: vi.fn(() => ({ ok: true as const })),
       ungroupArtifacts: vi.fn(),
     },
-    nodeCommands: { addNodeInputPlug: vi.fn(), removeNodeInputPlug: vi.fn() },
+    nodeCommands: {
+      addNodeInputPlug: vi.fn(),
+      removeNodeInputPlug: vi.fn(),
+      reorderNodeInputPlug: vi.fn(),
+    },
     canvasSelection: {
       selectOnly: vi.fn(),
       toggle: vi.fn(),
@@ -262,6 +266,7 @@ const STABLE_CALLBACK_KEYS = [
   "onOperatorPromoteConfigField",
   "onOperatorUnbindConfigField",
   "onOperatorRemovePlug",
+  "onOperatorReorderPlug",
   "onPickServiceEngine",
   "onCollectionRemoveMember",
 ] as const;
@@ -283,6 +288,59 @@ describe("useCanvasController canvasProps bindings", () => {
     rerender({ ...input, localAuthoringEnabled: false });
     expect(expectCanvasProps(captures).onOutputPortClick).toBe(preview);
     expect(expectCanvasProps(captures).onPlaceOutputPort).toBeUndefined();
+  });
+
+  it("reorders a plug with the latest node commands and the port-local index", () => {
+    const { captures, rerender } = mountController(makeInput());
+    const bindings = captures.at(-1)!.controller.canvasProps;
+    const latest = makeInput();
+    rerender(latest);
+
+    bindings?.onOperatorReorderPlug?.("map", "layers", "layers::roads", 1);
+
+    expect(latest.nodeCommands.reorderNodeInputPlug).toHaveBeenCalledWith(
+      "map",
+      "layers",
+      "roads",
+      1,
+    );
+  });
+
+  it("prefers an exact raw plug ID before decoding a composite ID", () => {
+    const previous = sharedRefs.authoredDocumentRef.current;
+    sharedRefs.authoredDocumentRef.current = {
+      nodes: [
+        {
+          id: "map",
+          operator_id: "gis.map.compose",
+          operator_version: 2,
+          config: {},
+          position: { x: 0, y: 0 },
+          input_plugs: [
+            { id: "roads", port: "layers" },
+            { id: "layers::roads", port: "layers" },
+          ],
+          artifact_type_bindings: [],
+        },
+      ],
+      origins: [],
+    };
+    try {
+      const input = makeInput();
+      const { captures } = mountController(input);
+      const bindings = captures.at(-1)!.controller.canvasProps;
+
+      bindings?.onOperatorReorderPlug?.("map", "layers", "layers::roads", 0);
+
+      expect(input.nodeCommands.reorderNodeInputPlug).toHaveBeenCalledWith(
+        "map",
+        "layers",
+        "layers::roads",
+        0,
+      );
+    } finally {
+      sharedRefs.authoredDocumentRef.current = previous;
+    }
   });
 
   it("holds the canvasProps object while no drawn value moves", () => {

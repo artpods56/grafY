@@ -486,6 +486,56 @@ const cases = [
 ];
 
 describe("room command bridge", () => {
+  it("round-trips an interleaved port move with the complete original plug order", () => {
+    const first = { id: "plug-1", port: "rows" };
+    const second = { id: "plug-2", port: "rows" };
+    const left = { id: "left", port: "labels" };
+    const right = { id: "right", port: "labels" };
+    const before = {
+      ...canvas,
+      nodes: [
+        { ...canvas.nodes[0]!, input_plugs: [left, first, right, second] },
+        canvas.nodes[1]!,
+      ],
+    };
+    const authored = authoredGraphDocument({
+      name: head.name,
+      document: before,
+    });
+
+    const sent = toRoomGraphCommand(
+      {
+        kind: "reorder_input_plug",
+        node_id: "inside",
+        port: "rows",
+        plug_id: "plug-2",
+        to_index: 0,
+      },
+      authored,
+    );
+
+    expect(sent).toEqual({
+      kind: "set_node_input_plugs",
+      node_id: "inside",
+      input_plugs: [left, second, right, first],
+      expected_plug_ids: ["left", "plug-1", "right", "plug-2"],
+    });
+
+    const next = applyRoomCommandsToHead(
+      { ...head, document: before },
+      [sent!],
+      4,
+    );
+
+    expect(next.document.nodes[0]?.input_plugs).toEqual([
+      left,
+      second,
+      right,
+      first,
+    ]);
+    expect(next.document.edges[0]?.to_plug).toBe("plug-1");
+  });
+
   it.each(cases)(
     "says $local.kind to the room with what it replaces",
     ({ local, room }) => {

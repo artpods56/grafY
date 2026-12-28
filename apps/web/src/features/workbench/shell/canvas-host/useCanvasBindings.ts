@@ -99,6 +99,7 @@ export interface UseCanvasBindingsInput {
   ) => void;
   readonly addNodeInputPlug: NodeCommands["addNodeInputPlug"];
   readonly removeNodeInputPlug: NodeCommands["removeNodeInputPlug"];
+  readonly reorderNodeInputPlug: NodeCommands["reorderNodeInputPlug"];
   readonly toggleAppendix: (cardId: string) => void;
   readonly onOutputPortClick: NonNullable<CellCanvasProps["onOutputPortClick"]>;
   readonly onPlaceOutputPort: NonNullable<CellCanvasProps["onPlaceOutputPort"]>;
@@ -184,6 +185,7 @@ export function useCanvasBindings({
   setConfigSection,
   addNodeInputPlug,
   removeNodeInputPlug,
+  reorderNodeInputPlug,
   toggleAppendix,
   onOutputPortClick,
   onPlaceOutputPort,
@@ -251,6 +253,7 @@ export function useCanvasBindings({
     setConfigSection,
     applyAuthoringCommands,
     removeNodeInputPlug,
+    reorderNodeInputPlug,
     pickEngine,
     closePrompt,
     handleConnectionDrop,
@@ -278,6 +281,7 @@ export function useCanvasBindings({
       setConfigSection,
       applyAuthoringCommands,
       removeNodeInputPlug,
+      reorderNodeInputPlug,
       pickEngine,
       closePrompt,
       handleConnectionDrop,
@@ -472,6 +476,23 @@ export function useCanvasBindings({
     },
     [],
   );
+  const onOperatorReorderPlugStable = React.useCallback(
+    (cardId: string, portName: string, plugId: string, toIndex: number) => {
+      const node = authoredDocumentRef.current.nodes.find(
+        (candidate) => candidate.id === cardId,
+      );
+      const exactMatch = node?.input_plugs.some(
+        (plug) => plug.port === portName && plug.id === plugId,
+      );
+      return canvasLiveRef.current.reorderNodeInputPlug(
+        cardId,
+        portName,
+        exactMatch ? plugId : plugIdOnPort(portName, plugId),
+        toIndex,
+      );
+    },
+    [authoredDocumentRef],
+  );
   const onPickServiceEngineStable = React.useCallback(
     (cardId: string, portId: string) => {
       const live = canvasLiveRef.current;
@@ -547,6 +568,7 @@ export function useCanvasBindings({
             onOperatorToggleConfigSection: setConfigSection,
             onOperatorAddPlug: addNodeInputPlug,
             onOperatorRemovePlug: onOperatorRemovePlugStable,
+            onOperatorReorderPlug: onOperatorReorderPlugStable,
             onOperatorToggleAppendix: toggleAppendix,
             onOutputPortClick,
             onPlaceOutputPort: localAuthoringEnabled
@@ -616,6 +638,7 @@ export function useCanvasBindings({
       onOpenInStage,
       onOperatorPromoteConfigFieldStable,
       onOperatorRemovePlugStable,
+      onOperatorReorderPlugStable,
       onOperatorRunStable,
       onOperatorUnbindConfigFieldStable,
       onOutputPortClick,

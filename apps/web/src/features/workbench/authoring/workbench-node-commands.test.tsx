@@ -164,6 +164,66 @@ describe("useNodeCommands", () => {
     view.unmount();
   });
 
+  const inputPlugs = [
+    { id: "a", portName: "layers" },
+    { id: "x", portName: "labels" },
+    { id: "b", portName: "layers" },
+    { id: "y", portName: "labels" },
+  ];
+
+  it("adds a fresh plug even when the last plug belongs to another port", async () => {
+    const view = await mount({ nodes: [node("map", { inputPlugs })] });
+
+    view.read().api.addNodeInputPlug("map", "layers");
+    const command = lastCommand(view);
+
+    expect(command).toMatchObject({
+      kind: "add_input_plug",
+      node_id: "map",
+      plug: { port: "layers", id: expect.any(String) },
+    });
+    if (command.kind !== "add_input_plug") throw new Error("Expected an add");
+    expect(inputPlugs.map((plug) => plug.id)).not.toContain(command.plug.id);
+    act(() => view.unmount());
+  });
+
+  it.each([
+    ["gone", "a", 1],
+    ["map", "gone", 0],
+    ["map", "x", 1],
+    ["map", "a", -1],
+    ["map", "b", 1],
+    ["map", "b", 9],
+  ] as const)(
+    "skips missing or unchanged moves (%s, %s, %i)",
+    async (nodeId, id, index) => {
+      const view = await mount({ nodes: [node("map", { inputPlugs })] });
+
+      view.read().api.reorderNodeInputPlug(nodeId, "layers", id, index);
+
+      expect(view.commands).toEqual([]);
+      act(() => view.unmount());
+    },
+  );
+
+  it.each([1, 9])(
+    "dispatches the final port-local index for a move to %i",
+    async (index) => {
+      const view = await mount({ nodes: [node("map", { inputPlugs })] });
+
+      view.read().api.reorderNodeInputPlug("map", "layers", "a", index);
+
+      expect(lastCommand(view)).toEqual({
+        kind: "reorder_input_plug",
+        node_id: "map",
+        port: "layers",
+        plug_id: "a",
+        to_index: 1,
+      });
+      act(() => view.unmount());
+    },
+  );
+
   it("emits nothing when the node a plug belongs to is gone", async () => {
     const view = await mount({ nodes: [] });
 

@@ -263,7 +263,8 @@ export function useCanvasController({
     replaceArtifactCardRef,
     ungroupArtifacts,
   } = cardCommands;
-  const { addNodeInputPlug, removeNodeInputPlug } = nodeCommands;
+  const { addNodeInputPlug, removeNodeInputPlug, reorderNodeInputPlug } =
+    nodeCommands;
   const {
     notice: engineConnectNotice,
     dismissNotice: dismissEngineConnectNotice,
@@ -742,6 +743,7 @@ export function useCanvasController({
       setConfigSection,
       addNodeInputPlug,
       removeNodeInputPlug,
+      reorderNodeInputPlug,
       toggleAppendix,
       onOutputPortClick,
       onPlaceOutputPort,

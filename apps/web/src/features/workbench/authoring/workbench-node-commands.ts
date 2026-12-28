@@ -3,7 +3,7 @@ import * as React from "react";
 import type { ArtifactTypeKey } from "@/lib/api";
 
 import { useCanvasCallback } from "./useCanvasCallback";
-import { appendInputPlug } from "./input-plugs";
+import { createWorkflowInputPlug, inputPlugsForPort } from "./input-plugs";
 import type { WorkflowInputPlug } from "./types";
 import type { GraphCommand } from "./graph-document";
 import type { PendingConnectionRoute } from "./ConnectionRouteDialog";
@@ -73,9 +73,7 @@ export function useNodeCommands(deps: NodeCommandDeps) {
     (nodeId: string, portName: string) => {
       const node = nodes.find((candidate) => candidate.id === nodeId);
       if (!node) return;
-      const inputPlugs = appendInputPlug(node.data.inputPlugs, portName);
-      const plug = inputPlugs[inputPlugs.length - 1];
-      if (!plug) return;
+      const plug = createWorkflowInputPlug(portName);
       applyAuthoringCommands([
         {
           kind: "add_input_plug",
@@ -101,19 +99,30 @@ export function useNodeCommands(deps: NodeCommandDeps) {
     [applyAuthoringCommands, setPendingConnectionRoute, setRunError],
   );
 
-  const reorderNodeInputPlug = React.useCallback(
-    (nodeId: string, portName: string, plugId: string, toIndex: number) => {
+  const reorderNodeInputPlug = useCanvasCallback(
+    (
+      nodeId: string,
+      portName: string,
+      plugId: string,
+      toIndex: number,
+    ): boolean => {
+      const node = nodes.find((candidate) => candidate.id === nodeId);
+      if (!node) return false;
+      const portPlugs = inputPlugsForPort(node.data.inputPlugs, portName);
+      const fromIndex = portPlugs.findIndex((plug) => plug.id === plugId);
+      const targetIndex = Math.max(0, Math.min(toIndex, portPlugs.length - 1));
+      if (fromIndex === -1 || targetIndex === fromIndex) return false;
       applyAuthoringCommands([
         {
           kind: "reorder_input_plug",
           node_id: nodeId,
           port: portName,
           plug_id: plugId,
-          to_index: toIndex,
+          to_index: targetIndex,
         },
       ]);
+      return true;
     },
-    [applyAuthoringCommands],
   );
 
   const resetNodeArtifactTypeBinding = React.useCallback(
