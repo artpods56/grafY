@@ -112,24 +112,22 @@ describe("detectCellDockedJoins", () => {
     });
   });
 
-  it("routes an artifact's punched corner output through the seam of a flush neighbour", () => {
-    const corner: CellPort = { ...output, id: ARTIFACT_CARD_OUTPUT_PORT_ID };
-    const artifact = { ...source, ports: [corner] };
+  it("docks the first output of a flush artifact card at the input's height", () => {
+    const corner: CellPort = {
+      ...output,
+      id: ARTIFACT_CARD_OUTPUT_PORT_ID,
+      rowOffset: 1,
+    };
+    const artifact = { ...source, row: target.row, ports: [corner] };
     const fromCorner = { ...pipe, sourcePortId: corner.id };
     const graph = { cards: [artifact, target], pipes: [fromCorner] };
 
-    // In the gutter the port is on its row: it docks.
-    expect(detectCellDockedJoins(graph, () => "c").dockedPipeIds).toEqual(
-      new Set(["pipe"]),
-    );
-    // The corner output sits off its row's midline and needs a bend.
     const punched = detectCellDockedJoins(graph, () => "c", { punched: true });
-    expect(punched.dockedJoins).toEqual([]);
+
+    expect(punched.dockedPipeIds).toEqual(new Set(["pipe"]));
     expect(punched.routablePipes).toEqual([]);
     expect(punched.seamRoutes.get("pipe")?.points).toEqual([
-      { x: 28, y: 128 },
-      { x: 50, y: 128 },
-      { x: 50, y: 112.5 },
+      { x: 28, y: 112.5 },
       { x: 72, y: 112.5 },
     ]);
   });

@@ -16,6 +16,7 @@ const STRAND_OFFSET = 2.65;
 export function pipePath(
   points: readonly Point[],
   radius: CornerRadius,
+  startsAtTangent = false,
 ): string {
   const first = points[0];
   if (!first) return "";
@@ -28,7 +29,9 @@ export function pipePath(
     const inLength = Math.hypot(corner.x - before.x, corner.y - before.y);
     const outLength = Math.hypot(after.x - corner.x, after.y - corner.y);
     const cornerRadius = typeof radius === "number" ? radius : radius(index);
-    const bend = Math.min(cornerRadius, inLength / 2, outLength / 2);
+    // A branch begins exactly at the tangent shared with its siblings.
+    const available = startsAtTangent && index === 1 ? inLength : inLength / 2;
+    const bend = Math.min(cornerRadius, available, outLength / 2);
     if (bend < 0.5) {
       parts.push(`L${corner.x},${corner.y}`);
       continue;
@@ -59,7 +62,11 @@ function normal(from: Point, to: Point): Point {
 }
 
 /** Offset each run perpendicular to its direction and join their intersections. */
-export function twinPaths(points: readonly Point[], radius: number) {
+export function twinPaths(
+  points: readonly Point[],
+  radius: number,
+  startsAtTangent = false,
+) {
   const runs = points.filter((point, index) => {
     const previous = points[index - 1];
     return !previous || point.x !== previous.x || point.y !== previous.y;
@@ -98,12 +105,13 @@ export function twinPaths(points: readonly Point[], radius: number) {
       // Concentric with the centre line: the inner strand turns tighter and
       // the outer one wider, so the gap stays even through the bend.
       (index) => Math.max(0, radius - (turns[index] ?? 0) * offset),
+      startsAtTangent,
     );
   }
   return {
     path: strand(STRAND_OFFSET),
     twin: strand(-STRAND_OFFSET),
     // The line between the strands, for a design that sheathes both.
-    centre: pipePath(runs, radius),
+    centre: pipePath(runs, radius, startsAtTangent),
   };
 }

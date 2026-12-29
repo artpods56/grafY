@@ -38,7 +38,7 @@ import type {
 } from "../cell-contracts";
 import {
   ARTIFACT_CARD_OUTPUT_PORT_ID,
-  artifactCardOutputRow,
+  FIRST_PORT_ROW,
   type CellCardModel,
   type CellPort,
 } from "../cell-model";
@@ -1611,8 +1611,8 @@ describe("CellArtifactCard", () => {
       expect(back).toContain("left:4px");
       expect(back).toContain("width:242px");
       expect(back).toContain("height:176px");
-      // ...pivoting on the output hole at (250-22, 200-22) in card space.
-      expect(back).toContain("transform-origin:224px 158px");
+      // ...pivoting on the output hole at (250-22, 37.5) in card space.
+      expect(back).toContain("transform-origin:224px 17.5px");
     }
     // A 242px plate keeps its far corners within 6px / 12px of the plate.
     expect(first).toContain("transform:rotate(-1.42deg)");
@@ -1820,6 +1820,29 @@ describe("artifact card live preview gating", () => {
       expect(html).not.toContain('data-cell-interactive-viewport="true"');
       expect(html).not.toContain("data-tiff-viewport");
     }
+  });
+
+  it("keeps the selected scan's pan control clear of the upper-right punched output", () => {
+    const card: CellCardModel = {
+      ...ARTIFACT_CARD,
+      ports: [
+        {
+          ...ARTIFACT_CARD.ports[1]!,
+          id: ARTIFACT_CARD_OUTPUT_PORT_ID,
+          rowOffset: FIRST_PORT_ROW,
+        },
+      ],
+    };
+
+    const html = renderArtifact(liveTiff, {
+      card,
+      selected: true,
+      previewMode: "selected",
+      well: "punched",
+    });
+
+    expect(html).toContain('aria-label="Pan and zoom"');
+    expect(html).toContain(`right:${PUNCHED_LABEL_INSET + 8}px`);
   });
 
   it("mounts the live scan and map viewers on a card allowed to go live", () => {
@@ -2467,20 +2490,20 @@ function socketOf(html: string, portId: string): string {
 }
 
 describe("punched wells", () => {
-  it("pins an artifact card's punched output to its bottom-right corner and keeps its input on its row midline", () => {
+  it("lines up the punched input and output on the artifact card's first row", () => {
     const card: CellCardModel = {
       ...ARTIFACT_CARD,
       ports: [
         {
           ...ARTIFACT_CARD.ports[0]!,
           id: CARD_INPUT_HANDLE_ID,
-          rowOffset: 2,
+          rowOffset: FIRST_PORT_ROW,
         },
         {
           id: ARTIFACT_CARD_OUTPUT_PORT_ID,
           name: "artifact",
           direction: "output",
-          rowOffset: artifactCardOutputRow(ARTIFACT_CARD.heightCells),
+          rowOffset: FIRST_PORT_ROW,
           artifactTypeId: "image.raster",
           shape: "one",
         },
@@ -2488,13 +2511,7 @@ describe("punched wells", () => {
     };
     const punched = renderArtifact(PREVIEWS.image, { card, well: "punched" });
     expect(punched).toContain("border-radius:18px");
-    const hole = portTag(punched, ARTIFACT_CARD_OUTPUT_PORT_ID);
-    expect(hole).toContain('data-port-well="punched"');
-    // (250 - 22, 200 - 22), less half the 24px hit target.
-    expect(hole).toContain("left:216px");
-    expect(hole).toContain("top:166px");
-    // The input keeps its row midline, aligned with operator ports.
-    expectPortPunched(punched, card.ports[0]!, 10);
+    for (const port of card.ports) expectPortPunched(punched, port, 10);
     // Recessed, both stay on their row's gutter cells with standard 12px radius.
     const recessed = renderArtifact(PREVIEWS.image, { card });
     expect(recessed).toContain("border-radius:12px");
@@ -2514,7 +2531,7 @@ describe("punched wells", () => {
           id: ARTIFACT_CARD_OUTPUT_PORT_ID,
           name: "artifact",
           direction: "output",
-          rowOffset: artifactCardOutputRow(ARTIFACT_CARD.heightCells),
+          rowOffset: FIRST_PORT_ROW,
           artifactTypeId: "scalar.text",
           shape: "one",
         },
@@ -2742,7 +2759,7 @@ describe("punched wells", () => {
           id: ARTIFACT_CARD_OUTPUT_PORT_ID,
           name: "artifact",
           direction: "output",
-          rowOffset: artifactCardOutputRow(ARTIFACT_CARD.heightCells),
+          rowOffset: FIRST_PORT_ROW,
           artifactTypeId: "image.raster",
           shape: "many",
         },
@@ -2750,9 +2767,9 @@ describe("punched wells", () => {
     };
     const surface = { ...PREVIEWS.image, itemCount: 3, stackImageUrls: [] };
     const html = renderArtifact(surface, { card, well: "punched" });
-    // The hole is (228, 178) in the card, (224, 158) in a back's own box.
+    // The hole is (228, 37.5) in the card, (224, 17.5) in a back's own box.
     expect(tagWith(html, "data-artifact-stack-back", "1")).toContain(
-      "mask-image:radial-gradient(circle at 224px 158px, transparent 9.75px, black 10.25px)",
+      "mask-image:radial-gradient(circle at 224px 17.5px, transparent 9.75px, black 10.25px)",
     );
     // In the gutter the backs are whole.
     expect(
@@ -2983,7 +3000,7 @@ describe("CellArtifactCard stack style", () => {
           id: ARTIFACT_CARD_OUTPUT_PORT_ID,
           name: "artifact",
           direction: "output",
-          rowOffset: artifactCardOutputRow(ARTIFACT_CARD.heightCells),
+          rowOffset: FIRST_PORT_ROW,
           artifactTypeId: "image.raster",
           shape: "many",
         },
@@ -3008,13 +3025,13 @@ describe("CellArtifactCard stack style", () => {
     // and the input hole is the clockwise inverse of the turn.
     const fanBack = tagWith(fan, "data-artifact-stack-back", "1");
     expect(fanBack).toContain(
-      "circle at 224px 158px, transparent 9.75px, black 10.25px",
+      "circle at 224px 17.5px, transparent 9.75px, black 10.25px",
     );
     expect(fanBack).toContain(
-      "circle at 20.925483984519794px 37.43055550812852px, transparent 9.75px, black 10.25px",
+      "circle at 17.44373405228112px 37.387408019529175px, transparent 9.75px, black 10.25px",
     );
     expect(tagWith(fan, "data-artifact-stack-back", "2")).toContain(
-      "circle at 23.975696159282947px 32.43516466368257px, transparent 9.75px, black 10.25px",
+      "circle at 17.01433478257082px 32.262601210434966px, transparent 9.75px, black 10.25px",
     );
     // The deck scales about the plate's bottom centre, so both holes move
     // and the disc widens by the scale.
@@ -3023,7 +3040,7 @@ describe("CellArtifactCard stack style", () => {
       "circle at 13.708333333333329px 30.6875px, transparent 10.15625px",
     );
     expect(deckBack).toContain(
-      "circle at 228.29166666666669px 151px, transparent 10.15625px",
+      "circle at 228.29166666666669px 4.645833333333314px, transparent 10.15625px",
     );
   });
 

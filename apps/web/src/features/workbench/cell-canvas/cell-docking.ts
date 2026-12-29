@@ -5,7 +5,6 @@ import {
   type CellGraph,
   type CellPipeModel,
   type CellPort,
-  punchedPortCardCentre,
   punchedPortWorldCenter,
   findPipeEndPort,
   type RoutedCellPipe,
@@ -61,16 +60,6 @@ export function isPortPairDocked(
   );
 }
 
-/**
- * A punched hole off its row's midline, as the artifact card's corner output
- * is: a flush seam bridges midline to midline, so it cannot dock there and the
- * pipe routes into the hole instead.
- */
-function isPunchedOffMidline(card: CellCardModel, port: CellPort): boolean {
-  const midline = (port.rowOffset + 0.5) * CELL_SIZE;
-  return Math.abs(punchedPortCardCentre(card, port).y - midline) >= 0.5;
-}
-
 export function detectCellDockedJoins(
   graph: CellGraph,
   resolveColor: (artifactTypeId: string, port?: CellPort) => string,
@@ -97,13 +86,12 @@ export function detectCellDockedJoins(
     }
 
     const { sourceCard, sourcePort, targetCard, targetPort } = ends;
-    const docked =
-      isPortPairDocked(sourceCard, sourcePort, targetCard, targetPort) &&
-      !(
-        punched &&
-        (isPunchedOffMidline(sourceCard, sourcePort) ||
-          isPunchedOffMidline(targetCard, targetPort))
-      );
+    const docked = isPortPairDocked(
+      sourceCard,
+      sourcePort,
+      targetCard,
+      targetPort,
+    );
     const touching =
       sourceCard.col + sourceCard.widthCells === targetCard.col &&
       sourceCard.row < targetCard.row + targetCard.heightCells &&

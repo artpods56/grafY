@@ -41,13 +41,6 @@ export const FIRST_PORT_ROW = 1;
 export const STRIP_FIRST_PORT_ROW = 2;
 /** The port where an artifact card hands on its value. */
 export const ARTIFACT_CARD_OUTPUT_PORT_ID = "artifact-card-output";
-/**
- * The artifact card's output row: on the bottom-right corner, one row clear
- * of the plate's lower edge so its punched well keeps the 12px corner.
- */
-export function artifactCardOutputRow(heightCells: number): number {
-  return Math.max(STRIP_FIRST_PORT_ROW, heightCells - 2);
-}
 
 export const CARD_PLATE_INSET_X = 4;
 export const CARD_HEADER_HEIGHT = 18;
@@ -210,6 +203,8 @@ export interface CellRoutingOptions {
 
 export interface RoutedCellPipe {
   id: string;
+  /** Only branches of the same live output can share a channel. */
+  sourceKey?: string;
   /** Corner points, the source port centre first and the target's last. */
   points: WorldPoint[];
   /** Every grid cell the route passes, both port cells included. */
@@ -399,20 +394,12 @@ export const PUNCH_OUTER_RADIUS =
  * A punched port's centre relative to the card's outer origin: the single
  * source of truth for the hole the card draws, the hit test, and the pipe's
  * lead-in. A port sits `PUNCHED_PORT_INSET` in from its side, on its row's
- * midline, except the artifact card's output, which is pinned to the
- * bottom-right corner the same inset in from both edges (18px inside the 4px
- * plate border on each), so its two gaps match.
+ * midline. Artifact cards and operators share the same first row.
  */
 export function punchedPortCardCentre(
-  card: Pick<CellCardModel, "widthCells" | "heightCells">,
-  port: Pick<CellPort, "id" | "direction" | "rowOffset">,
+  card: Pick<CellCardModel, "widthCells">,
+  port: Pick<CellPort, "direction" | "rowOffset">,
 ): WorldPoint {
-  if (port.id === ARTIFACT_CARD_OUTPUT_PORT_ID) {
-    return {
-      x: card.widthCells * CELL_SIZE - PUNCHED_PORT_INSET,
-      y: card.heightCells * CELL_SIZE - PUNCHED_PORT_INSET,
-    };
-  }
   return {
     x:
       port.direction === "input"
@@ -460,9 +447,8 @@ function sameColumn(a: WorldPoint, b: WorldPoint): boolean {
  * changed in place and always keeps at least its first point's gutter column.
  *
  * - Leaving sideways on the anchor's row, the first run just grows.
- * - Leaving sideways off the anchor's row (the artifact output's corner hole
- *   sits below its gutter row) into a vertical turn, the whole first run slides
- *   onto the anchor's row and the turn absorbs the difference.
+ * - Leaving sideways off the anchor's row during a drag, the first run
+ *   slides onto the anchor's row and the turn absorbs the difference.
  * - Leaving sideways with no turn to absorb it, the run gains a step in the
  *   gutter column, outside the card.
  * - Leaving up or down, the vertical run stretches to the anchor's row and a

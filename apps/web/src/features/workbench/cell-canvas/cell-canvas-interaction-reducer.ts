@@ -831,6 +831,7 @@ export function restingScene(
     if (!routed) continue;
     pipes.push({
       id: pipe.id,
+      sourceKey: routed.sourceKey,
       points:
         punched && !atSeam
           ? punchedPipePoints(

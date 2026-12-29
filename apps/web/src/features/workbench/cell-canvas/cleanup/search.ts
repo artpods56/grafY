@@ -8,7 +8,7 @@ import {
 } from "./model";
 
 /** The nearest free rows at and above, then at and below, the box's own row. */
-function freeRows(
+export function freeRows(
   rect: LayoutRect,
   obstacles: readonly LayoutRect[],
   gap: number,

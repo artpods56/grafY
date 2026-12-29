@@ -24,11 +24,12 @@ import {
 /**
  * Routes every pipe of a cell graph in two stages.
  *
- * Stage 1 finds each pipe's cheapest run of cells on its own: an A* search
+ * Stage 1 finds each pipe's cheapest run of cells with an A* search
  * over (cell, heading) states, where a bend, a card's ground and another
- * card's port cell all cost extra. Pipes do not see one another here.
+ * card's port cell all cost extra. Branches of one output prefer the same
+ * gutter near their destinations, but may leave it to clear an obstacle.
  *
- * Stage 2 spreads the pipes that share a gutter into tracks. Every segment
+ * Stage 2 spreads distinct channels in a gutter into tracks. Every segment
  * between the two port stubs may slide across its gutter band, the run of
  * plain gutter cells it could lie in without crossing a card, a port or its
  * own neighbouring bends. Segments that share a band and overlap along it form
@@ -268,6 +269,7 @@ function findCellPath(
   goal: CellCoord,
   firstDirs: readonly number[],
   arrival: number,
+  channelCol?: number,
 ): CellCoord[] | null {
   const { grid, cost, parent, seen, closed, heap } = search;
   const { cols, rows, flags } = grid;
@@ -311,11 +313,19 @@ function findCellPath(
     heapPush(heap, state, total + estimate * HEURISTIC_TIE_BREAK);
   };
 
+  // A turn into the preferred vertical channel costs less than starting
+  // a separate one. Charge once per turn, so even a long detour never
+  // becomes cheap just because it would follow the channel.
+  const turnCost = (index: number, dir: number) => {
+    if (channelCol === undefined || dir < 2) return 0;
+    return (index % cols) + grid.minCol === channelCol ? 0 : BEND_COST * 1.5;
+  };
+
   for (const dir of firstDirs) {
     const next = neighbour(startIndex, dir);
     if (next < 0) continue;
     if (next === goalIndex && !((arrival >> dir) & 1)) continue;
-    relax(next * 4 + dir, terrain(next), -1);
+    relax(next * 4 + dir, terrain(next) + turnCost(startIndex, dir), -1);
   }
 
   while (heap.states.length > 0) {
@@ -331,7 +341,7 @@ function findCellPath(
       const to = neighbour(index, next);
       if (to < 0 || to === startIndex) continue;
       if (to === goalIndex && !((arrival >> next) & 1)) continue;
-      const bend = next === dir ? 0 : BEND_COST;
+      const bend = next === dir ? 0 : BEND_COST + turnCost(index, next);
       relax(to * 4 + next, here + terrain(to) + bend, state);
     }
   }
@@ -369,6 +379,8 @@ function cornersOf(cells: readonly CellCoord[]): CellCoord[] {
 
 interface Work {
   id: string;
+  sourceKey?: string;
+  sharesTrack?: boolean;
   cells: CellCoord[];
   corners: CellCoord[];
   /** Corner points, moved in place as segments take their tracks. */
@@ -381,6 +393,8 @@ interface Work {
 /** A segment between the two stubs, free to slide across its band. */
 interface Segment {
   work: Work;
+  /** Branches with identical bends up to this run use one track. */
+  branches?: Work[];
   /** Its index among the route's segments: corner `index` to `index + 1`. */
   index: number;
   /** Vertical segments sit at a column and slide along x. */
@@ -483,6 +497,44 @@ function movableSegment(grid: Grid, work: Work, index: number): Segment | null {
     lowTurn: startIsLow ? startTurn : endTurn,
     highTurn: startIsLow ? endTurn : startTurn,
   };
+}
+
+/** Merge only from the source up to the fork, never at a later crossing.
+ * Matching starts imply the same axis and line, so the common band always
+ * contains at least the routed line. Opposite turns make a single T. */
+function channelSegments(grid: Grid, works: readonly Work[]): Segment[] {
+  const segments: Segment[] = [];
+  const prefixes = new Map<string, Segment>();
+  for (const work of works) {
+    let prefix = work.sourceKey;
+    for (let index = 1; index <= work.corners.length - 3; index += 1) {
+      const segment = movableSegment(grid, work, index);
+      if (!segment) continue;
+      if (prefix !== undefined) {
+        const start = work.corners[index]!;
+        prefix += "/" + cellIndex(grid, start.col, start.row);
+        const shared = prefixes.get(prefix);
+        if (shared) {
+          shared.work.sharesTrack = work.sharesTrack = true;
+          (shared.branches ??= [shared.work]).push(work);
+          shared.bandMin = Math.max(shared.bandMin, segment.bandMin);
+          shared.bandMax = Math.min(shared.bandMax, segment.bandMax);
+          if (segment.low < shared.low) {
+            shared.low = segment.low;
+            shared.lowTurn = segment.lowTurn;
+          }
+          if (segment.high > shared.high) {
+            shared.high = segment.high;
+            shared.highTurn = segment.highTurn;
+          }
+          continue;
+        }
+        prefixes.set(prefix, segment);
+      }
+      segments.push(segment);
+    }
+  }
+  return segments;
 }
 
 function overlapsAlong(a: Segment, b: Segment): boolean {
@@ -644,6 +696,8 @@ function pipeToSink(corridor: readonly Segment[]): Work | null {
   for (const segment of corridor) {
     if (segment.low >= where || segment.high <= where) continue;
     const { work } = segment;
+    // A branch cannot leave the layer of its shared track.
+    if (work.sharesTrack) continue;
     if (
       isPortBesideBottleneck(work.points[0], segment, where) ||
       isPortBesideBottleneck(work.points.at(-1), segment, where)
@@ -711,10 +765,10 @@ function spreadCorridor(corridor: readonly Segment[]): void {
     const highest = (segment.bandMax + 1) * CELL_SIZE - TRACK_MARGIN;
     const at = Math.min(Math.max(tracks[track] ?? lowest, lowest), highest);
     const axis = segment.vertical ? "x" : "y";
-    const start = segment.work.points[segment.index];
-    const end = segment.work.points[segment.index + 1];
-    if (start) start[axis] = at;
-    if (end) end[axis] = at;
+    for (const work of segment.branches ?? [segment.work]) {
+      work.points[segment.index]![axis] = at;
+      work.points[segment.index + 1]![axis] = at;
+    }
   }
 }
 
@@ -790,11 +844,96 @@ function endpointsOf(
   };
 }
 
+interface RouteRequest {
+  id: string;
+  ends: Endpoints;
+  sourceKey?: string;
+  channelCol?: number;
+}
+
+/**
+ * Keep a horizontal stem, branching near each column of receivers. A port in
+ * its way caps the run for all destinations beyond it. Targets behind the
+ * source can share a prefix but do not pull the stem back across the card.
+ */
+function planChannels(
+  grid: Grid,
+  pipes: readonly CellPipeModel[],
+  cards: ReadonlyMap<string, CellCardModel>,
+): RouteRequest[] {
+  const requests: RouteRequest[] = [];
+  const outputs = new Map<string, RouteRequest[]>();
+  for (const pipe of pipes) {
+    const ends = endpointsOf(pipe, cards);
+    if (!ends) continue;
+    const request = { id: pipe.id, ends };
+    requests.push(request);
+    if (pipe.enabled === false || pipe.incompatible) continue;
+    const key = JSON.stringify([pipe.sourceCardId, pipe.sourcePortId]);
+    const group = outputs.get(key) ?? [];
+    group.push(request);
+    outputs.set(key, group);
+  }
+  for (const [key, group] of outputs) {
+    if (group.length < 2) continue;
+    for (const request of group) request.sourceKey = key;
+    const { source } = group[0]!.ends;
+    const forward = group.filter(
+      ({ ends }) => ends.target.col > source.col + 1,
+    );
+    if (forward.length < 2) continue;
+    const columns = new Map<number, RouteRequest[]>();
+    const farthest = Math.max(...forward.map(({ ends }) => ends.target.col));
+    let limit = source.col + 1;
+    while (limit < farthest) {
+      const flags = grid.flags[cellIndex(grid, limit, source.row)] ?? 0;
+      if (flags & CELL_PORT) break;
+      limit += 1;
+    }
+    for (const request of forward) {
+      const col = Math.min(request.ends.target.col, limit);
+      const receivers = columns.get(col) ?? [];
+      receivers.push(request);
+      columns.set(col, receivers);
+    }
+    const verticalChannels = new Set<number>();
+    for (const [targetCol, receivers] of [...columns].sort(
+      ([a], [b]) => a - b,
+    )) {
+      let top = source.row;
+      let bottom = source.row;
+      for (const { ends } of receivers) {
+        top = Math.min(top, ends.target.row);
+        bottom = Math.max(bottom, ends.target.row);
+      }
+      // Two cells leave a short, individually selectable branch at the input.
+      const preferred = Math.max(source.col + 1, targetCol - 2);
+      let col = preferred;
+      while (col > source.col && !isGutterLine(grid, true, col, top, bottom)) {
+        col -= 1;
+      }
+      // The spread pass treats adjacent tracks as one corridor. Prefer an
+      // existing turn from this output if the whole vertical run fits.
+      if (
+        verticalChannels.has(col - 1) &&
+        isGutterLine(grid, true, col - 1, top, bottom)
+      ) {
+        col -= 1;
+      }
+      if (col === source.col) col = preferred;
+      else if (top !== bottom) verticalChannels.add(col);
+      for (const request of receivers) request.channelCol = col;
+    }
+  }
+  return requests;
+}
+
 /** The run of cells for one pipe, honouring the exit rules. */
 function routeCells(
   search: Search,
   ends: Endpoints,
   options: CellRoutingOptions,
+  channelCol?: number,
 ): CellCoord[] {
   const { source, target } = ends;
   if (source.col === target.col && source.row === target.row) return [source];
@@ -810,7 +949,14 @@ function routeCells(
     firstDirs = [0, 1, 2, 3].filter((dir) => dir !== (out ^ 1));
     arrival = 0b1111 & ~(1 << fromInside);
   }
-  const found = findCellPath(search, source, target, firstDirs, arrival);
+  const found = findCellPath(
+    search,
+    source,
+    target,
+    firstDirs,
+    arrival,
+    channelCol,
+  );
   // The grid is padded on every side, so a route always exists; keep a
   // straight fallback rather than throw if that ever changes.
   return found ?? [source, target];
@@ -845,11 +991,11 @@ export function routeCellGraph(
     string,
     Pick<RoutedCellPipe, "sourceExit" | "targetExit">
   >();
-  for (const pipe of graph.pipes) {
+  // Keep the same preferred channel when a drag reroutes just one branch.
+  for (const pipe of planChannels(grid, graph.pipes, cardsById)) {
     if (onlyPipeIds && !onlyPipeIds.has(pipe.id)) continue;
-    const ends = endpointsOf(pipe, cardsById);
-    if (!ends) continue;
-    const cells = routeCells(search, ends, options);
+    const { ends, sourceKey, channelCol } = pipe;
+    const cells = routeCells(search, ends, options, channelCol);
     const corners =
       cells.length === 1 ? [ends.source, ends.target] : cornersOf(cells);
     const first = cells[0];
@@ -868,6 +1014,7 @@ export function routeCellGraph(
     });
     works.push({
       id: pipe.id,
+      sourceKey,
       cells,
       corners,
       points: centres(corners),
@@ -876,14 +1023,7 @@ export function routeCellGraph(
     });
   }
 
-  const segments: Segment[] = [];
-  for (const work of works) {
-    for (let index = 1; index <= work.corners.length - 3; index += 1) {
-      const segment = movableSegment(grid, work, index);
-      if (segment) segments.push(segment);
-    }
-  }
-
+  const segments = channelSegments(grid, works);
   if (options.depth) assignDepths(segments);
   for (let depth = 0; depth <= CELL_PIPE_MAX_DEPTH; depth += 1) {
     const layer = onLayer(segments, depth);
@@ -908,6 +1048,7 @@ export function routeCellGraph(
     maxDepthUsed = Math.max(maxDepthUsed, work.depth);
     pipes.set(work.id, {
       id: work.id,
+      sourceKey: work.sourceKey,
       points,
       cellPath: work.cells,
       sourceExit: exit.sourceExit,

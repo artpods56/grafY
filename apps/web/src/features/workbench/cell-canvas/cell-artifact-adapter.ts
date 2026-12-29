@@ -66,7 +66,6 @@ import {
   STRIP_FIRST_PORT_ROW,
   type CellCardModel,
   type CellPort,
-  artifactCardOutputRow,
 } from "./cell-model";
 import type { CellNodeRunState } from "./cell-operator-adapter";
 
@@ -395,7 +394,7 @@ export function buildArtifactCardsAndSurfaces(
         id: ARTIFACT_CARD_OUTPUT_PORT_ID,
         name: "artifact",
         direction: "output",
-        rowOffset: artifactCardOutputRow(heightCells),
+        rowOffset: FIRST_PORT_ROW,
         artifactTypeId: ref
           ? ref.artifact_type
           : (liveOutput?.artifactTypeId ?? artifactTypeId),

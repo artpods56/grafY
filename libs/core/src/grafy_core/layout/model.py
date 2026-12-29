@@ -118,6 +118,7 @@ class LayoutGroup:
     empty_row: int | None = None
     min_width_cells: int = 16
     min_height_cells: int = 8
+    name: str = ""
 
     @property
     def stored_rect(self) -> CellRect | None:

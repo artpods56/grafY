@@ -6,6 +6,34 @@
   ],
   "arrange": [
     {
+      "name": "a shared preview feeds a direct reader and a more distant mask",
+      "says": "The wire to the mask passes through the reader's column. The reader stays level with the TIFF, directly below the boundary branch.",
+      "items": [
+        {"id": "boundary", "kind": "card", "width_cells": 16, "height_cells": 12, "group_id": "detection"},
+        {"id": "parse", "kind": "node", "width_cells": 12, "height_cells": 4, "group_id": "detection"},
+        {"id": "mask", "kind": "node", "width_cells": 12, "height_cells": 8, "group_id": "detection"},
+        {"id": "tiff", "kind": "card", "width_cells": 16, "height_cells": 14, "group_id": "detection"},
+        {"id": "select", "kind": "node", "width_cells": 12, "height_cells": 17, "group_id": "detection"}
+      ],
+      "edges": [
+        {"source_id": "parse", "target_id": "mask", "source_port_row": 1, "target_port_row": 2, "kind": "data"},
+        {"source_id": "boundary", "target_id": "parse", "source_port_row": 10, "target_port_row": 1, "kind": "origin"},
+        {"source_id": "tiff", "target_id": "mask", "source_port_row": 12, "target_port_row": 1, "kind": "origin"},
+        {"source_id": "tiff", "target_id": "select", "source_port_row": 12, "target_port_row": 1, "kind": "origin"}
+      ],
+      "groups": [{"id": "detection"}],
+      "expected": {
+        "positions": {
+          "boundary": [0, 1],
+          "parse": [20, 1],
+          "mask": [36, 0],
+          "tiff": [0, 15],
+          "select": [20, 15]
+        },
+        "frames": {"detection": [-2, -3, 52, 37]}
+      }
+    },
+    {
       "name": "chain with source cards and two output cards",
       "says": "Source cards stand left of the node they feed. Both output cards get a column of their own at full size, above or below the next step.",
       "items": [
@@ -83,8 +111,185 @@
       }
     },
     {
+      "name": "shared scorers follow evaluations grouped by text",
+      "says": "The two evaluations of each text stay together. The readers keep their slots and each service can move within its column.",
+      "items": [
+        {"id": "read-a", "kind": "node", "width_cells": 12, "height_cells": 6},
+        {"id": "read-b", "kind": "node", "width_cells": 12, "height_cells": 6},
+        {"id": "letters", "kind": "node", "width_cells": 12, "height_cells": 5, "service_provider": true},
+        {"id": "words", "kind": "node", "width_cells": 12, "height_cells": 5, "service_provider": true},
+        {"id": "letters-a", "kind": "node", "width_cells": 12, "height_cells": 14},
+        {"id": "letters-b", "kind": "node", "width_cells": 12, "height_cells": 14},
+        {"id": "words-a", "kind": "node", "width_cells": 12, "height_cells": 14},
+        {"id": "words-b", "kind": "node", "width_cells": 12, "height_cells": 14}
+      ],
+      "edges": [
+        {"source_id": "read-a", "target_id": "letters-a", "source_port_row": 1, "target_port_row": 1},
+        {"source_id": "letters", "target_id": "letters-a", "source_port_row": 1, "target_port_row": 3},
+        {"source_id": "read-b", "target_id": "letters-b", "source_port_row": 1, "target_port_row": 1},
+        {"source_id": "letters", "target_id": "letters-b", "source_port_row": 1, "target_port_row": 3},
+        {"source_id": "read-a", "target_id": "words-a", "source_port_row": 1, "target_port_row": 1},
+        {"source_id": "words", "target_id": "words-a", "source_port_row": 1, "target_port_row": 3},
+        {"source_id": "read-b", "target_id": "words-b", "source_port_row": 1, "target_port_row": 1},
+        {"source_id": "words", "target_id": "words-b", "source_port_row": 1, "target_port_row": 3}
+      ],
+      "groups": [],
+      "expected": {
+        "positions": {
+          "read-a": [0, 17],
+          "read-b": [0, 32],
+          "letters": [0, 25],
+          "words": [0, 40],
+          "letters-a": [16, 0],
+          "letters-b": [16, 32],
+          "words-a": [16, 16],
+          "words-b": [16, 48]
+        },
+        "frames": {}
+      }
+    },
+    {
+      "name": "shared reference cards follow the evaluated texts",
+      "says": "The readers follow their processing step. The two references stay near the input ports they feed.",
+      "items": [
+        {"id": "read-a", "kind": "node", "width_cells": 12, "height_cells": 6},
+        {"id": "read-b", "kind": "node", "width_cells": 12, "height_cells": 6},
+        {"id": "letters", "kind": "card", "width_cells": 12, "height_cells": 5},
+        {"id": "words", "kind": "card", "width_cells": 12, "height_cells": 5},
+        {"id": "letters-a", "kind": "node", "width_cells": 12, "height_cells": 14},
+        {"id": "letters-b", "kind": "node", "width_cells": 12, "height_cells": 14},
+        {"id": "words-a", "kind": "node", "width_cells": 12, "height_cells": 14},
+        {"id": "words-b", "kind": "node", "width_cells": 12, "height_cells": 14}
+      ],
+      "edges": [
+        {"source_id": "read-a", "target_id": "letters-a", "source_port_row": 1, "target_port_row": 1},
+        {"source_id": "letters", "target_id": "letters-a", "source_port_row": 4, "target_port_row": 3, "kind": "origin"},
+        {"source_id": "read-b", "target_id": "letters-b", "source_port_row": 1, "target_port_row": 1},
+        {"source_id": "letters", "target_id": "letters-b", "source_port_row": 4, "target_port_row": 3, "kind": "origin"},
+        {"source_id": "read-a", "target_id": "words-a", "source_port_row": 1, "target_port_row": 1},
+        {"source_id": "words", "target_id": "words-a", "source_port_row": 4, "target_port_row": 3, "kind": "origin"},
+        {"source_id": "read-b", "target_id": "words-b", "source_port_row": 1, "target_port_row": 1},
+        {"source_id": "words", "target_id": "words-b", "source_port_row": 4, "target_port_row": 3, "kind": "origin"}
+      ],
+      "groups": [],
+      "expected": {
+        "positions": {
+          "read-a": [0, 16],
+          "read-b": [0, 32],
+          "letters": [0, 9],
+          "words": [0, 25],
+          "letters-a": [16, 0],
+          "letters-b": [16, 32],
+          "words-a": [16, 16],
+          "words-b": [16, 48]
+        },
+        "frames": {}
+      }
+    },
+    {
+      "name": "numbered stages and a shorter second row",
+      "says": "Stage numbers order disconnected components numerically. Within a component the wire wins. The small reference frame fits below the first stage.",
+      "items": [
+        {"id": "m-finish", "kind": "node", "group_id": "finish", "width_cells": 20, "height_cells": 39, "orig_col": 2, "orig_row": 3},
+        {"id": "m-aux", "kind": "node", "group_id": "aux", "width_cells": 10, "height_cells": 5, "orig_col": 2, "orig_row": 10},
+        {"id": "m-recognise", "kind": "node", "group_id": "recognise", "width_cells": 24, "height_cells": 39, "orig_col": 2, "orig_row": 50},
+        {"id": "m-detect", "kind": "node", "group_id": "detect", "width_cells": 22, "height_cells": 39, "orig_col": 2, "orig_row": 60},
+        {"id": "m-start", "kind": "node", "group_id": "start", "width_cells": 15, "height_cells": 9, "orig_col": 2, "orig_row": 100}
+      ],
+      "edges": [
+        {"source_id": "m-detect", "target_id": "m-recognise"}
+      ],
+      "groups": [
+        {"id": "finish", "name": "10. Finish"},
+        {"id": "aux", "name": "Reference"},
+        {"id": "recognise", "name": "2. Recognise"},
+        {"id": "detect", "name": "3. Detect"},
+        {"id": "start", "name": "01) Start"}
+      ],
+      "expected": {
+        "positions": {
+          "m-finish": [93, 3],
+          "m-aux": [2, 23],
+          "m-recognise": [59, 3],
+          "m-detect": [27, 3],
+          "m-start": [2, 3]
+        },
+        "frames": {
+          "finish": [91, 0, 24, 44],
+          "aux": [0, 20, 14, 10],
+          "recognise": [57, 0, 28, 44],
+          "detect": [25, 0, 26, 44],
+          "start": [0, 0, 19, 14]
+        }
+      }
+    },
+    {
+      "name": "independent frames with no numbered sequence",
+      "says": "A decimal, a year and one numbered title leave reading order intact. A parked card stays below the tallest frame.",
+      "items": [
+        {"id": "m-last", "kind": "node", "group_id": "last", "width_cells": 12, "height_cells": 16, "orig_col": 2, "orig_row": 60},
+        {"id": "m-right", "kind": "node", "group_id": "right", "width_cells": 12, "height_cells": 15, "orig_col": 36, "orig_row": 3},
+        {"id": "m-left", "kind": "node", "group_id": "left", "width_cells": 12, "height_cells": 9, "orig_col": 2, "orig_row": 3},
+        {"id": "file", "kind": "card", "width_cells": 10, "height_cells": 5, "orig_col": 2, "orig_row": 3}
+      ],
+      "edges": [],
+      "groups": [
+        {"id": "last", "name": "1. List"},
+        {"id": "right", "name": "2025. Register"},
+        {"id": "left", "name": "2.5 cm"}
+      ],
+      "expected": {
+        "positions": {
+          "m-last": [46, 3],
+          "m-right": [24, 3],
+          "m-left": [2, 3],
+          "file": [0, 27]
+        },
+        "frames": {
+          "last": [44, 0, 16, 21],
+          "right": [22, 0, 16, 20],
+          "left": [0, 0, 16, 14]
+        }
+      }
+    },
+    {
+      "name": "pinned box blocks the right end of a packed row",
+      "says": "The shorter row cannot jump ahead when a pin pushes the longer row down.",
+      "items": [
+        {"id": "m-first", "kind": "node", "group_id": "first", "width_cells": 8, "height_cells": 20, "orig_col": 2, "orig_row": 3},
+        {"id": "m-second", "kind": "node", "group_id": "second", "width_cells": 21, "height_cells": 22, "orig_col": 2, "orig_row": 40},
+        {"id": "m-third", "kind": "node", "group_id": "third", "width_cells": 14, "height_cells": 19, "orig_col": 2, "orig_row": 71},
+        {"id": "m-aux", "kind": "node", "group_id": "aux", "width_cells": 5, "height_cells": 4, "orig_col": 2, "orig_row": 95},
+        {"id": "origin", "kind": "node", "width_cells": 5, "height_cells": 5, "orig_col": 0, "orig_row": 0, "pinned": true},
+        {"id": "obstacle", "kind": "node", "width_cells": 12, "height_cells": 50, "orig_col": 40, "orig_row": 15, "pinned": true}
+      ],
+      "edges": [],
+      "groups": [
+        {"id": "first", "name": "Load"},
+        {"id": "second", "name": "Identify"},
+        {"id": "third", "name": "Review"},
+        {"id": "aux", "name": "Lookup"}
+      ],
+      "expected": {
+        "positions": {
+          "m-first": [2, 74],
+          "m-second": [20, 74],
+          "m-third": [51, 74],
+          "m-aux": [2, 105],
+          "origin": [0, 0],
+          "obstacle": [40, 15]
+        },
+        "frames": {
+          "first": [0, 71, 12, 25],
+          "second": [18, 71, 25, 27],
+          "third": [49, 71, 18, 24],
+          "aux": [0, 102, 9, 9]
+        }
+      }
+    },
+    {
       "name": "three connected sections",
-      "says": "Each frame wraps its members with two cells of padding and a header row. Wires between members order the frames.",
+      "says": "The filter lines up with the join and the preceding frame follows. The output preview stays on the branch below. Frames wrap their members with two cells of padding and a header row.",
       "items": [
         {"id": "load", "kind": "node", "width_cells": 12, "height_cells": 5, "orig_col": 0, "orig_row": 0, "group_id": "read"},
         {"id": "file", "kind": "card", "width_cells": 8, "height_cells": 4, "orig_col": 2, "orig_row": 2, "group_id": "read"},
@@ -110,16 +315,16 @@
       ],
       "expected": {
         "positions": {
-          "load": [12, 5],
-          "file": [0, 5],
-          "filter": [34, 5],
+          "load": [12, 0],
+          "file": [0, 0],
+          "filter": [34, 0],
           "join": [50, 0],
           "rows": [50, 10],
           "chart": [80, 0],
           "page": [96, 0],
           "loose-in-report": [80, 17]
         },
-        "frames": {"read": [-2, 2, 28, 10], "clean": [32, -3, 40, 27], "report": [78, -3, 36, 27]}
+        "frames": {"read": [-2, -3, 28, 10], "clean": [32, -3, 40, 27], "report": [78, -3, 36, 27]}
       }
     },
     {

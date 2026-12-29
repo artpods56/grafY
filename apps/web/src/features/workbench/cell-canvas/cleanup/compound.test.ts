@@ -4,8 +4,10 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { arrangeCompoundCanvas } from "./compound";
+import { DEFAULT_CELL_CLEANUP_PARAMS } from "./contract";
 import { placeInFreeSpace } from "./free-space";
 import {
+  DEFAULT_LAYOUT_PARAMS,
   layoutEdge,
   layoutGroup,
   layoutItem,
@@ -16,6 +18,7 @@ import {
   type LayoutItemKind,
   type LayoutResult,
 } from "./model";
+import { partLayoutFor } from "./placement";
 
 /** Core runs the same file: `libs/core/tests/unit/layout/test_compound_layout.py`. */
 const FIXTURE = path.resolve(
@@ -45,6 +48,7 @@ interface FixtureEdge {
 
 interface FixtureGroup {
   readonly id: string;
+  readonly name?: string;
   readonly empty_col?: number;
   readonly empty_row?: number;
   readonly min_width_cells?: number;
@@ -117,6 +121,7 @@ function groupOf(group: FixtureGroup): LayoutGroup {
   return layoutGroup(
     given({
       id: group.id,
+      name: group.name,
       emptyCol: group.empty_col,
       emptyRow: group.empty_row,
       minWidthCells: group.min_width_cells,
@@ -138,6 +143,83 @@ function asExpected({ positions, frames }: LayoutResult): Expected {
     ),
   };
 }
+
+it.each([
+  { algorithm: "compact", alignPorts: true },
+  { algorithm: "flow", alignPorts: false },
+] as const)(
+  "keeps the first reader level with a preview that also feeds a later step in $algorithm (alignPorts=$alignPorts)",
+  (settings) => {
+    const items = [
+      layoutItem({ id: "tiff", kind: "card", widthCells: 16, heightCells: 14 }),
+      layoutItem({
+        id: "select",
+        kind: "node",
+        widthCells: 12,
+        heightCells: 17,
+      }),
+      layoutItem({ id: "mask", kind: "node", widthCells: 12, heightCells: 8 }),
+    ];
+    const source = {
+      sourceId: "tiff",
+      kind: "origin",
+      sourcePortRow: 12,
+    } as const;
+    const edges = [
+      layoutEdge({ ...source, targetId: "mask", targetPortRow: 1 }),
+      layoutEdge({ ...source, targetId: "select", targetPortRow: 1 }),
+      layoutEdge({ sourceId: "select", targetId: "mask", targetPortRow: 2 }),
+    ];
+    const layOutPart = partLayoutFor({
+      ...DEFAULT_CELL_CLEANUP_PARAMS,
+      ...settings,
+    });
+
+    const { positions } = arrangeCompoundCanvas(items, edges, [], {
+      ...DEFAULT_LAYOUT_PARAMS,
+      layOutPart,
+    });
+
+    expect(positions.get("select")!.row).toBe(positions.get("tiff")!.row);
+  },
+);
+
+it.each(["flow", "compact"] as const)(
+  "keeps a fork level with the next step when the preview fits below in %s",
+  (algorithm) => {
+    const node = { kind: "node", widthCells: 12, heightCells: 8 } as const;
+    const items = [
+      layoutItem({ id: "split", ...node }),
+      layoutItem({ id: "next", ...node }),
+      layoutItem({
+        id: "preview",
+        kind: "card",
+        widthCells: 16,
+        heightCells: 12,
+      }),
+    ];
+    const output = { sourceId: "split", sourcePortRow: 1, targetPortRow: 1 };
+    const edges = [
+      layoutEdge({ ...output, targetId: "next" }),
+      layoutEdge({ ...output, targetId: "preview", kind: "output_card" }),
+    ];
+    const settings = { ...DEFAULT_CELL_CLEANUP_PARAMS, algorithm };
+
+    const { positions } = arrangeCompoundCanvas(items, edges, [], {
+      ...DEFAULT_LAYOUT_PARAMS,
+      layOutPart: partLayoutFor(settings),
+    });
+
+    const split = positions.get("split")!;
+    const next = positions.get("next")!;
+    const preview = positions.get("preview")!;
+    expect(next.row).toBe(split.row);
+    expect(next.col).toBeGreaterThan(split.col + node.widthCells);
+    expect(preview.row).toBeGreaterThanOrEqual(
+      next.row + node.heightCells + settings.laneGapCells,
+    );
+  },
+);
 
 describe("the layout fixture Core and the Web share", () => {
   it("has cases for both entry points", () => {

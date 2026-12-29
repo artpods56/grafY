@@ -280,15 +280,79 @@ function layOutWired(
   );
 }
 
+interface Component {
+  readonly blocks: readonly Block[];
+  readonly bounds: LayoutRect;
+  readonly corner: LayoutPoint;
+  readonly framed: boolean;
+  readonly stage: number | undefined;
+}
+
+function stageNumber(name: string | undefined): number | undefined {
+  const match = /^[ \t]*([0-9]{1,3})[.)][ \t]+/.exec(name ?? "");
+  return match ? Number(match[1]) : undefined;
+}
+
+/** Keep the largest possible fit on the same 16:9 canvas as free placement. */
+function columnsFor(parts: readonly Component[], gap: number): number {
+  let best = 1;
+  let bestFit = Infinity;
+  let bestArea = Infinity;
+  for (let columns = 1; columns <= parts.length; columns++) {
+    let width = 0;
+    let height = 0;
+    let rowWidth = 0;
+    let rowHeight = 0;
+    for (const [i, { bounds }] of parts.entries()) {
+      if (i % columns === 0) {
+        height += rowHeight + (i ? gap : 0);
+        rowWidth = 0;
+        rowHeight = 0;
+      }
+      rowWidth += (rowWidth ? gap : 0) + bounds.width;
+      rowHeight = Math.max(rowHeight, bounds.height);
+      width = Math.max(width, rowWidth);
+    }
+    height += rowHeight;
+    const fit = Math.max(width * 9, height * 16);
+    const area = width * height;
+    if (fit < bestFit || (fit === bestFit && area < bestArea)) {
+      best = columns;
+      bestFit = fit;
+      bestArea = area;
+    }
+  }
+  return best;
+}
+
+/** Wires determine order inside a component. Numbers apply only between components. */
+function rowsOf(parts: readonly Component[], gap: number): Component[][] {
+  const framed = parts.filter((part) => part.framed);
+  if (framed.length < 2) return parts.map((part) => [part]);
+  const numbered =
+    new Set(framed.flatMap(({ stage }) => (stage === undefined ? [] : [stage])))
+      .size >= 2;
+  framed.sort((a, b) => {
+    if (numbered && a.stage !== b.stage)
+      return (a.stage ?? Infinity) - (b.stage ?? Infinity);
+    return compareReading(a.corner, b.corner);
+  });
+  const columns = columnsFor(framed, gap);
+  const rows: Component[][] = [];
+  for (let i = 0; i < framed.length; i += columns)
+    rows.push(framed.slice(i, i + columns));
+  for (const part of parts) if (!part.framed) rows.push([part]);
+  return rows;
+}
+
 /**
- * Place every block, wired ones in columns and the rest below them.
- *
- * Returns the blocks in rigid rows from top to bottom, so a caller that has to
- * clear an obstacle can move one row without breaking the flow in it.
+ * Each connected component moves as a unit. Independent frames can share a
+ * row. Return rigid rows so the caller can still clear pinned obstacles.
  */
 export function arrangeBlocks(
   blocks: readonly Block[],
   edges: readonly LayoutEdge[],
+  groups: readonly LayoutGroup[],
   params: LayoutParams,
   origin: LayoutPoint,
 ): Block[][] {
@@ -314,26 +378,58 @@ export function arrangeBlocks(
     .filter((part) => !isParked(part))
     .sort((a, b) => compareReading(firstCorner(a), firstCorner(b)));
 
-  const rows: Block[][] = [];
-  let top = origin.row;
-  for (const part of flows) {
+  const stages = new Map(groups.map((g) => [g.id, stageNumber(g.name)]));
+  const components = flows.map((part): Component => {
     const ids = new Set(part.map((block) => block.id));
     const corners = layOutWired(
       part,
       wires.filter((wire) => ids.has(wire.source)),
       params,
     );
-    const row = part.map((block) => {
-      const corner = cellOf(corners, block.id);
-      return blockAt(block, {
-        col: origin.col + corner.col,
-        row: top + corner.row,
-      });
+    const arranged = part.map((block) =>
+      blockAt(block, cellOf(corners, block.id)),
+    );
+    const numbers = part.flatMap((block) => {
+      const stage = stages.get(block.id);
+      return stage === undefined ? [] : [stage];
     });
-    rows.push(row);
-    top =
-      Math.max(...row.map((block) => bottomOf(boundsOf(block)))) +
-      params.groupGapCells;
+    return {
+      blocks: arranged,
+      bounds: boundingRect(arranged.map(boundsOf)),
+      corner: boundingRect(part.map(boundsOf)),
+      framed: part.some((block) => block.frame),
+      stage: numbers.length ? Math.min(...numbers) : undefined,
+    };
+  });
+  const rows: Block[][] = [];
+  const placed: LayoutRect[] = [];
+  const gap = params.groupGapCells;
+  let top = origin.row;
+  for (const parts of rowsOf(components, gap)) {
+    const width = parts.reduce((w, part) => w + part.bounds.width + gap, -gap);
+    // A short row can fit directly beneath the first frame even if other
+    // columns are taller. Loose flows still begin below all the frames.
+    let row = top;
+    if (parts[0]!.framed) {
+      row = origin.row;
+      for (const rect of placed)
+        if (rect.col < origin.col + width + gap)
+          row = Math.max(row, bottomOf(rect) + gap);
+    }
+    let col = origin.col;
+    const line: Block[] = [];
+    for (const part of parts) {
+      const { bounds } = part;
+      line.push(
+        ...part.blocks.map((block) =>
+          movedBlock(block, col - bounds.col, row - bounds.row),
+        ),
+      );
+      placed.push({ ...bounds, col, row });
+      col += bounds.width + gap;
+      top = Math.max(top, row + bounds.height + gap);
+    }
+    rows.push(line);
   }
   if (parked.length) {
     const hasFrame = parked.some((block) => block.frame);

@@ -134,11 +134,11 @@ import {
 } from "../cell-glass-stage";
 import {
   ARTIFACT_CARD_OUTPUT_PORT_ID,
-  artifactCardOutputRow,
   CARD_PLATE_BOTTOM_INSET,
   CARD_PLATE_INSET_X,
   CARD_PLATE_TOP,
   CELL_SIZE,
+  FIRST_PORT_ROW,
   PORT_ROW_PITCH,
   collectionRowOffset,
   punchedPortCardCentre,
@@ -176,11 +176,10 @@ import { InlineTableArtifact } from "./InlineTableArtifact";
  * boxes with the shared card shell: their ports sit on the card's own edges,
  * in the glass stage's wells, with no rail floating outside the card. With
  * punched wells the shell drills each port through the plate instead: an
- * artifact card's input sits on its row's midline (aligned with operator
- * ports and flush docked joins) and its output sits in the bottom-right
- * corner, visual media previews bleed under them, structured/text previews
- * keep per-port side gutters clear of them, and a collection's rows start
- * past its holes.
+ * artifact card's input and output share the first row with operator ports
+ * and flush docked joins. Visual media previews bleed under the holes,
+ * structured/text previews keep per-port side gutters clear of them, and
+ * a collection's rows start past its holes.
  */
 
 /**
@@ -276,7 +275,7 @@ function stackBackGeometry(
   const plateWidth = card.widthCells * CELL_SIZE - CARD_PLATE_INSET_X * 2;
   const plateHeight =
     card.heightCells * CELL_SIZE - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET;
-  const hole = punchedPortCardCentre(card, stackOutputPort(card));
+  const hole = punchedPortCardCentre(card, STACK_OUTPUT_PORT);
   return {
     plateWidth,
     plateHeight,
@@ -284,16 +283,12 @@ function stackBackGeometry(
   };
 }
 
-/** The same corner hole the output port is drawn in. */
-function stackOutputPort(
-  card: Pick<CellArtifactCardProps["card"], "heightCells">,
-) {
-  return {
-    id: ARTIFACT_CARD_OUTPUT_PORT_ID,
-    direction: "output",
-    rowOffset: artifactCardOutputRow(card.heightCells),
-  } as const;
-}
+/** Even a stack awaiting its first output fans about the same upper socket. */
+const STACK_OUTPUT_PORT = {
+  id: ARTIFACT_CARD_OUTPUT_PORT_ID,
+  direction: "output",
+  rowOffset: FIRST_PORT_ROW,
+} as const;
 
 /**
  * Where a card back lies at continuous depth `depth` in `[0, STACK_BACK_COUNT]`
@@ -392,7 +387,6 @@ const s = stylex.create({
   viewerToggle: {
     position: "absolute",
     top: 8,
-    right: 8,
     zIndex: 5,
     borderRadius: 6,
     backgroundColor: tokens.colorSurfaceRaised,
@@ -1603,8 +1597,8 @@ export function artifactMenuItems({
 
 /**
  * The next items of a sequence, as card backs the plate's size under it. In a
- * `fan` they are pinned through the bottom-right punched hole and turned
- * counter-clockwise about it, so they peek out along the plate's left and
+ * `fan` they are pinned through the top-right punched hole and turned
+ * counter-clockwise about it, so they peek out along the plate's right and
  * lower edges while the corner at the hole stays shared. In a `deck` they lie
  * straight, each a step lower and a little narrower, so their lower edges
  * show. A back shows a sliver of its own picture when one resolved.
@@ -1646,8 +1640,7 @@ export function ArtifactStackBacks({
   const springDriven = depthOffset !== 0 || depthScale !== 1;
   const clampedScale = Math.max(0, Math.min(1, depthScale));
   const { plateWidth, plateHeight } = stackBackGeometry(card);
-  const output = stackOutputPort(card);
-  const ports = card.ports.length > 0 ? card.ports : [output];
+  const ports = card.ports.length > 0 ? card.ports : [STACK_OUTPUT_PORT];
   const radius = cardPlateCornerRadius(
     corners,
     punched ? "punched" : undefined,
@@ -1737,7 +1730,7 @@ function StackPeek({ url, mode }: { url: string; mode: CardPreviewMode }) {
  * output hole where it is and swings the others into the back's own box.
  */
 function fanHolePlacement(card: CellArtifactCardProps["card"], slot: number) {
-  const pivot = punchedPortCardCentre(card, stackOutputPort(card));
+  const pivot = punchedPortCardCentre(card, STACK_OUTPUT_PORT);
   const depth = slot <= 0 ? 1 : 2;
   const degrees = Number(
     (fanUnitDegrees(stackBackGeometry(card).plateWidth) * depth).toFixed(2),
@@ -2488,7 +2481,14 @@ export function ArtifactPlatePreview({
   const awaitingFrame = geoJsonId !== null && geoJsonFrame === undefined;
   const mode =
     canActivate && activated && !awaitingFrame ? "live" : previewMode;
-  const hand = stylex.props(s.viewerToggle);
+  const fullBleed = isFullBleedArtifactPreview(surface.previewKind);
+  const hasPunchedOutput =
+    punched && card.ports.some((port) => port.direction === "output");
+  // A full-bleed viewer has no side gutter to clear the output's hit target.
+  const hand = styled(
+    { right: 8 + (fullBleed && hasPunchedOutput ? PUNCHED_LABEL_INSET : 0) },
+    s.viewerToggle,
+  );
   const image = surface.previewKind === "image";
   const plateHeight =
     card.heightCells * CELL_SIZE - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET;
@@ -2497,13 +2497,11 @@ export function ArtifactPlatePreview({
     : {};
   // Room for the port labels. The skeleton and the shine fill the whole plate.
   const sideInsets: React.CSSProperties = {};
-  if (punched && !isFullBleedArtifactPreview(surface.previewKind)) {
+  if (punched && !fullBleed) {
     if (card.ports.some((port) => port.direction === "input")) {
       sideInsets.left = PUNCHED_LABEL_INSET;
     }
-    if (card.ports.some((port) => port.direction === "output")) {
-      sideInsets.right = PUNCHED_LABEL_INSET;
-    }
+    if (hasPunchedOutput) sideInsets.right = PUNCHED_LABEL_INSET;
   }
   return (
     <>

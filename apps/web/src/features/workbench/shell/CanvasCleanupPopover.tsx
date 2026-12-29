@@ -362,7 +362,7 @@ export function CanvasCleanupPopover({
           <div {...stylex.props(s.switches)}>
             <Switch
               size="sm"
-              label="Tuck single-use providers"
+              label="Keep providers near steps"
               checked={params.tuckProviders}
               onCheckedChange={(checked) => patch("tuckProviders", checked)}
             />

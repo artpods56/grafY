@@ -137,13 +137,20 @@ function arrangeAll(
     start = boundingRect((fixed.length ? fixed : standing).map(boundsOf));
   }
   const placed = [...fixed];
+  let previousTop = -Infinity;
   for (const row of arrangeBlocks(
     free,
     edges,
+    groups,
     params,
     start ?? { col: 0, row: 0 },
-  ))
-    placed.push(...clearOf(row, fixed, placed, params));
+  )) {
+    const settled = fixed.length
+      ? clearOf(row, placed, params, previousTop)
+      : row;
+    placed.push(...settled);
+    previousTop = Math.min(...settled.map((block) => boundsOf(block).row));
+  }
 
   const cells = cellsOf(placed);
   for (const [id, cell] of followNotes(
@@ -242,15 +249,17 @@ function aroundPinned(
 /** Slide a row of blocks down until it clears everything that is pinned. */
 function clearOf(
   row: readonly Block[],
-  fixed: readonly Block[],
   placed: readonly Block[],
   params: LayoutParams,
+  previousTop: number,
 ): readonly Block[] {
-  if (!fixed.length) return row;
   const gap = params.groupGapCells;
   const obstacles = placed.flatMap(shapesOf);
   const shapes = row.flatMap(shapesOf);
-  let shift = 0;
+  // A pin can push a wide row past the short one that follows. Keep
+  // reading order stable when the next Tidy up uses these new corners.
+  const top = Math.min(...shapes.map((shape) => shape.row));
+  let shift = Math.max(0, previousTop + 1 - top);
   for (;;) {
     let next = Infinity;
     for (const shape of shapes) {

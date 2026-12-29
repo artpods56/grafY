@@ -60,6 +60,8 @@ export interface LayoutEdge {
  */
 export interface LayoutGroup {
   readonly id: string;
+  /** A numbered title can order otherwise independent frames. */
+  readonly name?: string;
   readonly emptyCol: number | null;
   readonly emptyRow: number | null;
   readonly minWidthCells: number;

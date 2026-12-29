@@ -268,6 +268,11 @@ export const shell = {
   "canvas.graph.empty": "No steps in this graph yet",
   "canvas.graph.port.sharedEngine": "Same engine in every call",
   "canvas.graph.port.canvasOnly": "Only on this canvas",
+  "canvas.channel.count": {
+    one: "{count} connection",
+    other: "{count} connections",
+  },
+  "canvas.channel.choose": "Choose a destination",
   "canvas.origin.role": "When “{graph}” is used as a step",
   "canvas.origin.constant": "Constant",
   "canvas.origin.constant.help": "This value goes along into every use.",

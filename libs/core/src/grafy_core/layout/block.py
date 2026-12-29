@@ -4,6 +4,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 
 from grafy_core.layout.flow import FlowBox, FlowLink, FlowSpacing, lay_out_flow
+from grafy_core.layout.input_roles import place_shared_inputs
 from grafy_core.layout.model import (
     CellPoint,
     LayoutEdge,
@@ -48,6 +49,7 @@ def flow_parts(
 def lay_out_part(
     items: Sequence[LayoutItem], edges: Sequence[LayoutEdge], params: LayoutParams
 ) -> dict[str, CellPoint]:
+    inside = edges_between(items, edges)
     boxes = [
         FlowBox(
             item.id,
@@ -66,7 +68,7 @@ def lay_out_part(
             edge.target_port_row,
             companion=edge.kind == "companion",
         )
-        for edge in edges_between(items, edges)
+        for edge in inside
     ]
     spacing = FlowSpacing(
         column_gap=params.column_gap_cells,
@@ -74,7 +76,9 @@ def lay_out_part(
         stack_gap=params.stack_gap_cells,
         tuck_providers=params.tuck_providers,
     )
-    return lay_out_flow(boxes, links, spacing)
+    points = lay_out_flow(boxes, links, spacing)
+    place_shared_inputs(points, items, inside, params)
+    return points
 
 
 def wrap_strip(

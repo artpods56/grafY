@@ -296,13 +296,13 @@ describe("card resize", () => {
           id: "artifact-card-output",
           name: "artifact",
           direction: "output",
-          rowOffset: 12,
+          rowOffset: 1,
           artifactTypeId: "file.png",
           shape: "one",
         },
       ],
     };
-    expect(minCardHeightCellsForPorts(portrait)).toBe(0);
+    expect(minCardHeightCellsForPorts(portrait)).toBe(3);
     expect(
       computeCellResize(portrait, "se", { x: 250, y: 350 }, { x: 0, y: 0 }),
     ).toEqual({

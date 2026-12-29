@@ -3,7 +3,9 @@
  * waterfall from top to bottom, and swimlanes. Each lays out one connected flow;
  * `compound.ts` puts the flows and frames together the same way for all of them.
  */
+import { alignNeighbors } from "./align-neighbors";
 import type { LayoutSettings } from "./contract";
+import { placeSharedInputs } from "./input-roles";
 import { buildLayers, orderLayers, type Link, type Vertex } from "./layers";
 import {
   cellOf,
@@ -31,8 +33,10 @@ interface Block {
 }
 
 function gap(a: Block, b: Block, settings: LayoutSettings) {
-  const upper = a.tiles[0]!.node;
-  const lower = b.tiles[0]!.node;
+  return vertexGap(a.tiles[0]!.node, b.tiles[0]!.node, settings);
+}
+
+function vertexGap(upper: Vertex, lower: Vertex, settings: LayoutSettings) {
   if (!upper.card || !lower.card) return upper.card || lower.card ? 1 : 0;
   if (
     upper.tucked &&
@@ -203,7 +207,7 @@ function preference(
 ): Preference {
   const source = incoming ? link.other : node;
   const target = incoming ? node : link.other;
-  // A bottom-corner preview exit would staircase a whole chain of previews.
+  // Keep the preview level with its reader even at a secondary input.
   const baseline =
     settings.algorithm !== "vertical" && source.card?.kind === "card";
   const delta = baseline
@@ -226,8 +230,7 @@ function desired(
   settings: LayoutSettings,
 ): Preference {
   const choices: Preference[] = [];
-  // When one preview feeds several readers, its bottom exit cannot set a
-  // common baseline. Line up the first reader with the preview and each
+  // Line up the first reader with the preview and each
   // further reader with its own provider below the preceding stack.
   const head = block.tiles[0]!.node;
   if (
@@ -241,11 +244,13 @@ function desired(
       let at = preview.position;
       for (const sibling of preview.after) {
         const reader = sibling.other;
+        // A passing wire can follow the stack without adding a reader lane.
+        if (!reader.card && reader !== head) continue;
         const provider = reader.before.find((link) => link.other.tucked);
         if (reader === head) {
           if (provider && at > preview.position)
             at = Math.max(at, preference(head, provider, true, settings).at);
-          return { at, weight: 1 };
+          return { at, weight: sibling.weight };
         }
         at = Math.max(
           at,
@@ -416,6 +421,20 @@ function arrangePart(
     blocksFor(layer, settings, pipelineWidth),
   );
   align(layers, blocks, settings);
+  // Folded grids and swimlanes have their own row constraints.
+  if (
+    !vertical &&
+    settings.algorithm !== "lanes" &&
+    blocks.every((column) => column.every((block) => block.tiles.length === 1))
+  ) {
+    alignNeighbors(
+      layers,
+      settings.laneGapCells,
+      (node) => node.card,
+      (node) => node.span,
+      (above, below) => vertexGap(above, below, settings),
+    );
+  }
 
   const occupied = blocks.flat().filter((block) => block.tiles[0]!.node.card);
   const min = Math.min(
@@ -517,6 +536,7 @@ export function partLayoutFor(
     const cards = [...items].sort((a, b) => (a.id < b.id ? -1 : 1));
     const placements = arrangePart(cards, edges, settings);
     resolveCollisions(placements, items, settings);
+    placeSharedInputs(placements, cards, edges, settings);
     return placements;
   };
 }

@@ -52,7 +52,6 @@ import {
 import {
   CELL_SIZE,
   FIRST_PORT_ROW,
-  artifactCardOutputRow,
   cellToWorldOrigin,
   findPipeEndPort,
   type CellCardModel,
@@ -560,13 +559,12 @@ function layoutEdges(
     edges.map((edge) => pairOf(edge.sourceId, edge.targetId)),
   );
   for (const { source_card_id, target_card_id } of document.bindings) {
-    const source = cards.get(source_card_id);
     if (connected.has(pairOf(source_card_id, target_card_id))) continue;
     edges.push(
       layoutEdge({
         sourceId: source_card_id,
         targetId: target_card_id,
-        sourcePortRow: source ? artifactCardOutputRow(source.heightCells) : 1,
+        sourcePortRow: FIRST_PORT_ROW,
         targetPortRow: FIRST_PORT_ROW,
         kind: "binding",
       }),
@@ -996,6 +994,7 @@ export function planCellGraphCleanup(
     );
     return layoutGroup({
       id: graph.id,
+      name: graph.name,
       emptyCol: frame?.col ?? 0,
       emptyRow: frame?.row ?? 0,
     });

@@ -1,5 +1,6 @@
 /** Level 1: lay out the boxes of one frame, or of the loose canvas, as a block. */
 import { layOutFlow } from "./flow";
+import { placeSharedInputs } from "./input-roles";
 import {
   boundingRect,
   cellOf,
@@ -70,7 +71,7 @@ function layOutPart(
 ): ReadonlyMap<string, LayoutPoint> {
   const inside = edgesBetween(items, edges);
   if (params.layOutPart) return params.layOutPart(items, inside, params);
-  return layOutFlow(
+  const points = layOutFlow(
     items.map((item) => ({
       id: item.id,
       width: item.widthCells,
@@ -92,6 +93,8 @@ function layOutPart(
       tuckProviders: params.tuckProviders,
     },
   );
+  placeSharedInputs(points, items, inside, params);
+  return points;
 }
 
 /** Boxes side by side in rows, a new row when the next one would not fit. */

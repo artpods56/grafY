@@ -139,7 +139,14 @@ function tint(color: string, light: number, dark: number): string {
  * A clear tube carrying coloured liquid: a faintly tinted sheath with a fine
  * wall, and the liquid as a solid core. A List[T] tube carries two cores.
  */
-function OpusGlass({ path, twin, centre, color, girth = 1 }: PipeBodyProps) {
+function OpusGlass({
+  path,
+  twin,
+  centre,
+  color,
+  girth = 1,
+  sharp,
+}: PipeBodyProps) {
   const list = twin !== undefined;
   const sheath = (list ? GLASS_SHEATH[1] : GLASS_SHEATH[0]) * girth;
   const core = (list ? GLASS_CORE[1] : GLASS_CORE[0]) * girth;
@@ -154,6 +161,15 @@ function OpusGlass({ path, twin, centre, color, girth = 1 }: PipeBodyProps) {
       strokeLinejoin="round"
       strokeLinecap="round"
     >
+      {!sharp && (
+        <path
+          d={axis}
+          strokeWidth={sheath + girth}
+          transform="translate(1 2)"
+          strokeOpacity={0.14}
+          style={{ stroke: "light-dark(#142339, black)" }}
+        />
+      )}
       <path
         d={axis}
         strokeWidth={sheath}
