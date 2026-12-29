@@ -26,6 +26,7 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { MAX_GRAPH_ARTIFACT_IDS } from "../../artifacts/selection-links/useStageLineageLinks";
 import type { ResultOrigin } from "../../artifacts/recognition-history";
+import { artifactTypeFor } from "../../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
 import type { ArtifactCardInteractionContext } from "../../artifacts/artifact-interactions";
 import { defaultPresentationRegistry } from "../../artifacts/presentation/registry";
@@ -532,6 +533,9 @@ function CardBody({
   const data = useStagePaneData();
   const useMode = useStageMode() === "use";
   const { onSetPaneColumns, onReplaceCardArtifact } = data;
+  const [editingArtifactId, setEditingArtifactId] = React.useState<
+    string | null
+  >(null);
   const onVisibleColumnsChange = React.useMemo(
     () =>
       onSetPaneColumns
@@ -585,10 +589,8 @@ function CardBody({
         this card.
       </PaneNotice>
     );
-  const previewKind = previewKindOfType(
-    { id: artifact.artifact_type, schema_version: artifact.schema_version },
-    data.artifactTypes,
-  );
+  const spec = artifactTypeFor(artifact, data.artifactTypes);
+  const previewKind = spec?.preview_kind ?? null;
   const interaction = data.selectionInteractionFor?.(
     source,
     paneId,
@@ -610,6 +612,13 @@ function CardBody({
     value !== null &&
     value !== undefined &&
     !("item_refs" in value);
+  const replace = data.canEdit && ownsArtifact ? onReplaceArtifact : undefined;
+  const editableId = replace && spec?.authorable ? artifact.artifact_id : null;
+  // A replaced artifact, a live feed or a lost permission ends this session.
+  // Undoing the change must not silently open a fresh editor.
+  if (editingArtifactId !== null && editingArtifactId !== editableId) {
+    setEditingArtifactId(null);
+  }
   return (
     <>
       {!useMode && producer ? (
@@ -644,9 +653,13 @@ function CardBody({
         mapEditOverlay={mapEditOverlay}
         liveTools={liveTools}
         editScope={useMode ? undefined : editScope}
-        onReplaceArtifact={
-          data.canEdit && ownsArtifact ? onReplaceArtifact : undefined
+        editing={editableId !== null && editingArtifactId === editableId}
+        onEditingChange={
+          editableId !== null
+            ? (editing) => setEditingArtifactId(editing ? editableId : null)
+            : undefined
         }
+        onReplaceArtifact={replace}
         visibleColumns={visibleColumns}
         onVisibleColumnsChange={onVisibleColumnsChange}
       />
@@ -1261,6 +1274,7 @@ function PaneBody({
     case "card":
       return (
         <CardBody
+          key={source.cardId}
           paneId={pane.id}
           cardId={source.cardId}
           active={active}

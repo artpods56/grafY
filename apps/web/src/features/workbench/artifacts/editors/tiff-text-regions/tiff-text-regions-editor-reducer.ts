@@ -291,7 +291,7 @@ function selectionOfInserted(start: number, count: number): RegionSelection {
   return { selection: { region, vertex: null }, selectedRegions };
 }
 
-function polygonBounds(polygon: readonly PixelPoint[]) {
+export function polygonBounds(polygon: readonly PixelPoint[]) {
   let left = Number.POSITIVE_INFINITY;
   let top = Number.POSITIVE_INFINITY;
   let right = Number.NEGATIVE_INFINITY;

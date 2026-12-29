@@ -231,6 +231,8 @@ export function parseRegion(value: unknown): EditableTextRegion | null {
   }
   const text = typeof region.text === "string" ? region.text : null;
   const confidence = finiteOrNull(region.score);
+  // MapText scores the outline even when there is no transcription to score.
+  if (text === null && confidence !== null) extra.score = confidence;
   return {
     polygon,
     ...centerlinePart,
@@ -377,7 +379,7 @@ function serializeRegion(region: EditableTextRegion): Record<string, unknown> {
     return serialized;
   }
   serialized.text = region.reading?.text ?? null;
-  serialized.score = region.reading?.confidence ?? null;
+  serialized.score = region.reading?.confidence ?? region.extra.score ?? null;
   return serialized;
 }
 

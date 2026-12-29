@@ -4,7 +4,6 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import useSWR, { useSWRConfig } from "swr";
 
-import { Button } from "@/components/ui/button";
 import { type ArtifactRef } from "@/lib/api";
 import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
 import { t } from "@/lib/i18n";
@@ -298,29 +297,15 @@ function SchemaPaneEditor({
 
   const slots = React.useMemo<PaneChromeSlots>(
     () => ({
-      viewportBar: {
-        statusText: status,
-        trailing: (
-          <>
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={!dirty || saving}
-              onClick={discard}
-            >
-              Discard changes
-            </Button>
-            <Button
-              size="xs"
-              variant="primary"
-              disabled={!canSave}
-              onClick={save}
-            >
-              Save
-            </Button>
-          </>
-        ),
+      editorActions: {
+        kind: "always-open",
+        dirty,
+        saving,
+        canSave,
+        onSave: save,
+        onDiscard: discard,
       },
+      viewportBar: { statusText: status },
     }),
     [canSave, dirty, discard, save, saving, status],
   );

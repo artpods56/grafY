@@ -162,6 +162,8 @@ describe("an Answer format in a pane", () => {
     await render("first", { onReplaceArtifact });
     expect(nameField().value).toBe("entry");
     expect(button("Save").disabled).toBe(true);
+    expect(button("Save").closest("header")).not.toBeNull();
+    expect(button("Discard changes").closest("header")).not.toBeNull();
 
     await rename("event");
     expect(host.textContent).toContain("Unsaved changes");

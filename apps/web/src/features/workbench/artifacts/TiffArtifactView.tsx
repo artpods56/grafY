@@ -48,6 +48,7 @@ import {
 } from "@/lib/api/images";
 import type { ImageInfo, TiffRegionDiff } from "@/lib/api/contract";
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import type { AreaViewer } from "./use-area-camera";
 import { TiffAreaOverlay, type AreaSession } from "./TiffAreaOverlay";
 import { TiffRegionsEditOverlay } from "./editors/tiff-text-regions/TiffRegionsEditOverlay";
 import type { EditableTextRegion } from "./editors/tiff-text-regions/types";
@@ -332,6 +333,7 @@ export interface TiffRegionEditorSession {
   readonly onStartEdit: () => void;
   readonly renderControls?: (ctx: {
     shortcutsActive: boolean;
+    view: AreaViewer | null;
   }) => React.ReactNode;
 }
 
@@ -1236,10 +1238,10 @@ function TiffPage({
     const hasTools =
       !!area ||
       (canShowMap && !editing) ||
-      (showImageTools && canStartRegions) ||
       (showImageTools && diffControl !== undefined) ||
       (showImageTools && error !== null);
-    if (!hasTools && !hasViewportBar) return null;
+    const showEdit = showImageTools && canStartRegions;
+    if (!hasTools && !hasViewportBar && !showEdit) return null;
     const pagination = hasPagination
       ? {
           label: t("area.page", { page: page + 1, total: pageCount || "–" }),
@@ -1262,6 +1264,14 @@ function TiffPage({
         }
       : undefined;
     return {
+      editorActions: showEdit
+        ? {
+            kind: "start",
+            label: t("stage.editor.editRegions"),
+            disabled: !loaded,
+            onEdit: startRegionEdit,
+          }
+        : undefined,
       headerTools: hasTools ? (
         <>
           {showImageTools && fitControls}
@@ -1283,16 +1293,6 @@ function TiffPage({
               onKeyDown={(event) => event.stopPropagation()}
             >
               <Diff size={14} />
-            </IconButton>
-          ) : null}
-          {showImageTools && canStartRegions ? (
-            <IconButton
-              size="xs"
-              label="Edit regions"
-              disabled={!loaded}
-              onClick={startRegionEdit}
-            >
-              <Pencil size={14} />
             </IconButton>
           ) : null}
           {showImageTools && error ? (
@@ -1489,7 +1489,14 @@ function TiffPage({
               state={regionState}
               dispatch={regionDispatch}
             />
-            {regionEditor?.renderControls?.({ shortcutsActive })}
+            {regionEditor?.renderControls?.({
+              shortcutsActive,
+              view: {
+                viewer: opened.viewer,
+                PixelPoint: opened.Point,
+                size: info,
+              },
+            })}
           </>
         )}
       {!showMap && previewPolygons && opened && info && !editingRegions ? (
@@ -1652,7 +1659,7 @@ function TiffPage({
               {regionEditor?.canEdit && !regionEditor.active && (
                 <IconButton
                   size="2xs"
-                  label="Edit regions"
+                  label={t("stage.editor.editRegions")}
                   disabled={!loaded}
                   onClick={regionEditor.onStartEdit}
                 >

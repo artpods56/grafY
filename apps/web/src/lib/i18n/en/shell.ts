@@ -134,6 +134,13 @@ export const shell = {
   "mode.views.copyTitle": "{title} copy",
 
   "stage.backToCanvas": "Back to canvas",
+  "stage.editor.editRegions": "Edit regions",
+  "stage.editor.tools": "Editing tools",
+  "stage.editor.done": "Done",
+  "stage.editor.save": "Save",
+  "stage.editor.saving": "Saving…",
+  "stage.editor.cancel": "Cancel",
+  "stage.editor.discard": "Discard changes",
   "stage.splitRight": "Split right",
   "stage.splitDown": "Split down",
   "stage.maximize": "Maximize",
