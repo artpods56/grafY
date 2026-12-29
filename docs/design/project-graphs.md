@@ -42,7 +42,30 @@ Dragging a member into or out of a frame is one batch of moves plus
 `graphCommandsFromCellMovesForDocument`.
 
 **Tidy up** on a Graph runs `planCellGraphCleanup` with
-`scopeGraphIds: [graphId]`, so the rest of the canvas stays put.
+`scopeGraphIds: [graphId]`. Other frames keep their internal layout and can
+shift as a whole to make room.
+
+For the whole Project, Tidy up keeps frames joined by wires together
+and fits independent groups of frames into rows. When at least two such
+groups have distinct numbered titles (for example `1. Read` and `2. Check`),
+the first number in each group sets its place in reading order. Other
+groups follow in their previous reading order. A wire takes precedence
+over a title inside a group. The titles are hints for placement only and
+do not change execution or the order of Graphs in the sidebar.
+
+Artifact Cards hand off data from the first port row on the right, even
+when the preview grows taller. Flow and Compact use free space in adjacent
+columns to put connected cards on the same row. An existing straight
+connection, a reserved wire track or another branch can take precedence.
+Folded input grids, swimlanes and vertical layouts keep their own spacing.
+
+A shared scorer belongs near the steps using it. Where several terminal
+steps fit the same slots, their data inputs determine the reading order.
+A shared origin can be a reference for an evaluation and the main input
+to an earlier step. In that case the earlier step keeps its source. This
+distinction is local to the arranged flow and independent of the origin's
+`constant` or `example` role when the Graph is called. The editor and
+`arrange_canvas` share the Flow layout fixtures.
 
 ## Graphs are callable where they stand
 

@@ -114,8 +114,13 @@ def _arrange_all(
         # What is pinned says where the canvas is better than what is about to move.
         origin = bounding_rect(block.bounds for block in fixed or standing).corner
     placed = list(fixed)
-    for row in arrange_blocks(free_blocks, edges, params, origin or CellPoint(0, 0)):
-        placed += _clear_of(row, fixed, placed, params)
+    previous_top: int | None = None
+    for row in arrange_blocks(
+        free_blocks, edges, groups, params, origin or CellPoint(0, 0)
+    ):
+        cleared = _clear_of(row, fixed, placed, params, previous_top)
+        placed += cleared
+        previous_top = min(block.bounds.row for block in cleared)
 
     cells = {item_id: cell for block in placed for item_id, cell in block.cells.items()}
     cells |= _follow_notes(_loose_notes(items), standing, placed, params)
@@ -192,13 +197,18 @@ def _clear_of(
     fixed: Sequence[Block],
     placed: Sequence[Block],
     params: LayoutParams,
+    previous_top: int | None,
 ) -> list[Block]:
     """Slide a row of blocks down until it clears everything that is pinned."""
     if not fixed:
         return list(row)
     gap = params.group_gap_cells
     obstacles = [shape for block in placed for shape in block.shapes]
+    # A pin can push a wide row past the short one that follows. Keep
+    # their reading order so the next layout sees the same sequence.
     shift = 0
+    if previous_top is not None:
+        shift = max(0, previous_top + 1 - min(block.bounds.row for block in row))
     while True:
         blocked = [
             obstacle.bottom + gap - shape.row

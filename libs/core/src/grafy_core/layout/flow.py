@@ -51,7 +51,7 @@ class _Link:
     weight: float
 
     @property
-    def ordinate(self) -> float:
+    def ordinate(self) -> int:
         return self.other.position + self.other_port
 
 
@@ -84,6 +84,7 @@ def lay_out_flow(
     layers = _build_layers(boxes, links, spacing)
     _order_layers(layers)
     _align(layers, spacing)
+    _align_neighbors(layers, spacing)
 
     top = min(v.position for layer in layers for v in layer if v.box is not None)
     points: dict[str, CellPoint] = {}
@@ -182,7 +183,7 @@ def _reindex(layer: list[_Vertex]) -> None:
         index += (vertex.box.height if vertex.box else 1) + 1
 
 
-def _median(values: list[float]) -> float:
+def _median(values: Sequence[float]) -> float:
     ordered = sorted(values)
     lower = ordered[(len(ordered) - 1) // 2]
     upper = ordered[len(ordered) // 2]
@@ -314,8 +315,7 @@ def _clearance(upper: _Vertex, lower: _Vertex, spacing: FlowSpacing) -> int:
 
 def _preference(vertex: _Vertex, link: _Link, *, incoming: bool) -> _Preference:
     source, target = (link.other, vertex) if incoming else (vertex, link.other)
-    # The output of a card sits at its foot. Levelling it with the reader
-    # would send a chain of previews down a staircase.
+    # Keep the preview level with its reader even at a secondary input.
     drop = 0 if source.is_card else link.other_port - link.own_port
     weight = link.weight
     if source.before and source.box is not None and target.box is not None:
@@ -338,14 +338,18 @@ def _beside_shared_card(vertex: _Vertex, spacing: FlowSpacing) -> _Preference | 
         return None
     card = inputs[0].other
     at = card.position
+    # A passing wire keeps its track after earlier readers, but never opens
+    # a new lane. Counting it as a reader pushes the card down on every sweep.
     for link in card.after:
         reader = link.other
+        if reader.box is None and reader is not vertex:
+            continue
         provider = next((other for other in reader.before if other.other.tucked), None)
         if reader is vertex:
             if provider is not None and at > card.position:
                 level = _preference(vertex, provider, incoming=True).at
                 return _Preference(max(at, level), 1)
-            return _Preference(at, 1)
+            return _Preference(at, link.weight)
         at = max(at, card.position + card.height, reader.position + reader.height)
         if provider is not None:
             at = max(at, provider.other.position + provider.other.height)
@@ -443,3 +447,56 @@ def _align(layers: list[list[_Vertex]], spacing: FlowSpacing) -> None:
             _compact(layer, spacing, incoming=False)
     for layer in layers:
         _compact(layer, spacing, incoming=True)
+
+
+def _align_neighbors(layers: list[list[_Vertex]], spacing: FlowSpacing) -> None:
+    """Use slack in a column to straighten a nearby wire, starting at results."""
+    boxes = [v for layer in layers for v in layer if v.box is not None]
+    top = min(v.position for v in boxes)
+    bottom = max(v.position + v.height for v in boxes)
+    for layer in reversed(layers):
+        for index, vertex in enumerate(layer):
+            if vertex.box is None or vertex.is_provider:
+                continue
+            first = top
+            last = bottom - vertex.height
+            if index:
+                above = layer[index - 1]
+                gap = _clearance(above, vertex, spacing)
+                first = max(first, above.position + above.height + gap)
+            if index + 1 < len(layer):
+                below = layer[index + 1]
+                gap = _clearance(vertex, below, spacing)
+                last = min(last, below.position - gap - vertex.height)
+            vertex.position = _neighbor_row(vertex, first, last, spacing.lane_gap)
+
+
+def _neighbor_row(vertex: _Vertex, first: int, last: int, lane_gap: int) -> int:
+    row = vertex.position
+    best: int | None = None
+    targets: list[int] = []
+    for link in (*vertex.before, *vertex.after):
+        other = link.other
+        if other.box is None:
+            continue
+        target = link.ordinate - link.own_port
+        if row == other.position or row == target:
+            return row
+        targets.append(target)
+        if other.is_provider or link.own_port != link.other_port:
+            continue
+        at = other.position
+        if not first <= at <= last:
+            continue
+        # Only bridge a normal lane gap. Distant branches keep their rows.
+        if at + other.height + lane_gap < row or row + vertex.height + lane_gap < at:
+            continue
+        if best is None or abs(at - row) < abs(best - row):
+            best = at
+
+    def travel(at: int) -> int:
+        return sum(abs(at - target) for target in targets)
+
+    if best is not None and travel(best) <= travel(row):
+        return best
+    return row

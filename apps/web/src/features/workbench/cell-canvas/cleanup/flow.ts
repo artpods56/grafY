@@ -6,6 +6,7 @@
  * level without letting two boxes in a column touch. Columns never share a cell,
  * so the result cannot overlap.
  */
+import { alignNeighbors } from "./align-neighbors";
 import { cellOf, type LayoutPoint } from "./model";
 import { rankFlow } from "./ranking";
 
@@ -84,6 +85,13 @@ export function layOutFlow(
   const layers = buildLayers(boxes, links, spacing);
   orderLayers(layers);
   align(layers, spacing);
+  alignNeighbors(
+    layers,
+    spacing.laneGap,
+    (vertex) => vertex.box,
+    (vertex) => vertex.height,
+    (above, below) => clearance(above, below, spacing),
+  );
 
   const top = Math.min(
     ...layers.flat().flatMap((vertex) => (vertex.box ? [vertex.position] : [])),
@@ -363,8 +371,7 @@ function clearance(upper: Vertex, lower: Vertex, spacing: FlowSpacing): number {
 function preference(vertex: Vertex, link: Link, incoming: boolean): Preference {
   const source = incoming ? link.other : vertex;
   const target = incoming ? vertex : link.other;
-  // The output of a card sits at its foot. Levelling it with the reader would
-  // send a chain of previews down a staircase.
+  // Keep the preview level with its reader even at a secondary input.
   const drop = source.box?.isCard ? 0 : link.otherPort - link.ownPort;
   let weight = link.weight;
   if (source.before.length && source.box && target.box) weight = 8;
@@ -387,12 +394,16 @@ function besideSharedCard(
   const card = inputs[0]?.other;
   if (inputs.length !== 1 || !card?.box?.isCard) return null;
   let at = card.position;
-  for (const { other: reader } of card.after) {
+  // A passing wire keeps its track after earlier readers, but never opens
+  // a new lane. Counting it as a reader pushes the card down on every sweep.
+  for (const link of card.after) {
+    const reader = link.other;
+    if (!reader.box && reader !== vertex) continue;
     const provider = reader.before.find((link) => link.other.tucked);
     if (reader === vertex) {
       if (provider && at > card.position)
         at = Math.max(at, preference(vertex, provider, true).at);
-      return { at, weight: 1 };
+      return { at, weight: link.weight };
     }
     at = Math.max(
       at,

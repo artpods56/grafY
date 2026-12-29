@@ -13,6 +13,7 @@ import {
   type StageWell,
 } from "./cell-glass-stage";
 import { DEFAULT_CELL_GLASS_LOOK } from "./cell-look";
+import { splitPipeChannels } from "./pipe-channels";
 import * as paths from "./pipe-path";
 import { PIPE_FAMILIES } from "./pipe-visuals";
 
@@ -266,6 +267,7 @@ describe("CellGlassStage pipe layers", () => {
   it("bounds resting and moving blurred pipes and scales their blur", () => {
     const html = markup({
       viewport: { x: 12, y: 24, zoom: 0.5 },
+      look: { ...DEFAULT_CELL_GLASS_LOOK, blur: 3 },
       restingPipes: [pipe("resting", 0)],
       movingPipes: [pipe("moving", 0)],
     });
@@ -293,6 +295,210 @@ describe("CellGlassStage pipe layers", () => {
     expect(movingHtml).toContain('data-pipe="moving-1"');
     expect(movingHtml).toContain('class="plane movingOver"');
   });
+});
+
+describe("CellGlassStage crossings", () => {
+  const horizontal: StagePipe = {
+    ...pipe("across", 0),
+    points: [
+      { x: 0, y: 40 },
+      { x: 100, y: 40 },
+    ],
+  };
+  const vertical: StagePipe = {
+    ...pipe("down", 0),
+    points: [
+      { x: 50, y: 0 },
+      { x: 50, y: 100 },
+    ],
+  };
+
+  it("paints a list over a deeper wire and gives the upper wire the hit", () => {
+    const host = document.createElement("div");
+    const restingPipes = [
+      { ...horizontal, sequence: true },
+      { ...vertical, depth: 2 },
+    ];
+
+    host.innerHTML = markup({ restingPipes, onPipeSelect: vi.fn() });
+
+    const shadows = host.querySelectorAll("[data-pipe-crossing]");
+    expect(shadows).toHaveLength(1);
+    expect(shadows[0]!.closest('[data-pipe="across"]')).toBeTruthy();
+    const hits = [...host.querySelectorAll("[data-pipe-hit]")];
+    expect(hits.map((hit) => hit.getAttribute("data-pipe-hit"))).toEqual([
+      "down",
+      "across",
+    ]);
+    expect(hits[1]!.getAttribute("d")).toBe("M0,40 L100,40");
+  });
+
+  it("draws the two turns and the straight exit as a continuous fork above a crossing", () => {
+    const host = document.createElement("div");
+    const fork = { x: 100, y: 40 };
+    const restingPipes = [
+      vertical,
+      ...[
+        { x: 100, y: -40 },
+        { x: 100, y: 120 },
+        { x: 180, y: 40 },
+      ].map((target, i) => ({
+        ...horizontal,
+        id: "arm-" + i,
+        sourceKey: "out",
+        points: [{ x: 0, y: 40 }, fork, target],
+      })),
+    ];
+    const channels = splitPipeChannels(restingPipes);
+
+    host.innerHTML = markup({ restingPipes, channels, onPipeSelect: vi.fn() });
+
+    expect(host.querySelectorAll("[data-pipe-crossing]")).toHaveLength(1);
+    const stem = host.querySelector('[data-pipe-channel="3"]')!;
+    expect(stem.querySelector("[data-pipe-crossing]")).toBeTruthy();
+    expect(stem.querySelector("circle, [data-pipe-inflow]")).toBeNull();
+    const ink = stem.querySelector("[data-strands] path")!.getAttribute("d");
+    expect(ink).toContain("M0,40 L76,40");
+    expect(ink).toContain("Q100,40 100,16");
+    expect(ink).toContain("Q100,40 100,64");
+    expect(ink).toContain("M76,40 L180,40");
+    const hits = [
+      ...host.querySelectorAll(
+        "[data-pipe-channel-hit], [data-pipe-hit^='arm-']",
+      ),
+    ];
+    expect(hits).toHaveLength(4);
+    for (const hit of hits) expect(ink).toContain(hit.getAttribute("d"));
+  });
+
+  it("starts a nested channel on the same curve as its selectable sibling", () => {
+    const host = document.createElement("div");
+    const start = [
+      { x: 0, y: 40 },
+      { x: 40, y: 40 },
+    ];
+    const restingPipes = [
+      {
+        ...horizontal,
+        id: "near",
+        sourceKey: "out",
+        points: [...start, { x: 40, y: 100 }],
+      },
+      ...[0, 100].map((y) => ({
+        ...horizontal,
+        id: "far-" + y,
+        sourceKey: "out",
+        points: [...start, { x: 100, y: 40 }, { x: 100, y }],
+      })),
+    ];
+    const channels = splitPipeChannels(restingPipes);
+
+    host.innerHTML = markup({ restingPipes, channels, onPipeSelect: vi.fn() });
+
+    const stem = host.querySelector('[data-pipe-channel-hit="3"]');
+    const child = host.querySelector('[data-pipe-channel-hit="2"]');
+    expect(stem?.getAttribute("d")).toBe("M0,40 L20,40");
+    expect(child?.getAttribute("d")).toBe("M20,40 L80,40");
+    expect(
+      host.querySelector('[data-pipe-hit="near"]')?.getAttribute("d"),
+    ).toContain("Q40,40 40,60");
+    expect(
+      host.querySelector('[data-pipe-hit="far-0"]')?.getAttribute("d"),
+    ).toContain("Q100,40 100,20");
+  });
+
+  it.each([
+    { dx: 1, dy: 0, length: 60 },
+    { dx: -1, dy: 0, length: 60 },
+    { dx: 0, dy: 1, length: 60 },
+    { dx: 0, dy: -1, length: 60 },
+    { dx: -1, dy: 0, length: 8 },
+  ])(
+    "turns both arms smoothly off the $length-unit approach ($dx, $dy)",
+    ({ dx, dy, length }) => {
+      const host = document.createElement("div");
+      const fork = { x: 100, y: 100 };
+      const turn = { x: fork.x - dx * length, y: fork.y - dy * length };
+      const restingPipes = [-1, 1].map((side) => ({
+        ...horizontal,
+        id: "arm-" + side,
+        sourceKey: "out",
+        points: [
+          { x: turn.x + dy * 50, y: turn.y - dx * 50 },
+          turn,
+          fork,
+          { x: fork.x + side * dy * 60, y: fork.y - side * dx * 60 },
+        ],
+      }));
+      const channels = splitPipeChannels(restingPipes);
+
+      host.innerHTML = markup({
+        restingPipes,
+        channels,
+        onPipeSelect: vi.fn(),
+      });
+
+      const r = length === 8 ? 4 : 24;
+      const tangent = `${100 - dx * r},${100 - dy * r}`;
+      const stem = host
+        .querySelector("[data-pipe-channel-hit]")!
+        .getAttribute("d");
+      expect(stem?.endsWith("L" + tangent)).toBe(true);
+      for (const side of [-1, 1]) {
+        const arm = host
+          .querySelector(`[data-pipe-hit="arm-${side}"]`)!
+          .getAttribute("d");
+        expect(arm?.startsWith("M" + tangent)).toBe(true);
+        expect(arm).toContain(
+          `Q100,100 ${100 + side * dy * r},${100 - side * dx * r}`,
+        );
+      }
+    },
+  );
+
+  it("keeps a focused path clear under a dimmed crossing", () => {
+    const restingPipes = [horizontal, vertical];
+
+    const html = markup({
+      restingPipes,
+      highlightedPipeIds: new Set(["across"]),
+    });
+
+    expect(html).not.toContain("data-pipe-crossing");
+  });
+
+  it.each(["rounded", "sharp"] as const)(
+    "uses the same %s turns for the visible wire and the hit path",
+    (corners) => {
+      const host = document.createElement("div");
+      const turn = {
+        ...horizontal,
+        points: [
+          { x: 0, y: 0 },
+          { x: 80, y: 0 },
+          { x: 80, y: 90 },
+        ],
+      };
+
+      host.innerHTML = markup({
+        look: { ...DEFAULT_CELL_GLASS_LOOK, corners },
+        restingPipes: [turn],
+        onPipeSelect: vi.fn(),
+      });
+
+      const path = host
+        .querySelector("[data-pipe] [data-strands] path")
+        ?.getAttribute("d");
+      expect(path).toBe(
+        corners === "rounded"
+          ? "M0,0 L56,0 Q80,0 80,24 L80,90"
+          : "M0,0 L80,0 L80,90",
+      );
+      expect(host.querySelector("[data-pipe-hit]")?.getAttribute("d")).toBe(
+        path,
+      );
+    },
+  );
 });
 
 describe("CellGlassStage connection focus", () => {

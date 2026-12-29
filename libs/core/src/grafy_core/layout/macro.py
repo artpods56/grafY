@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+import re
 
 from grafy_core.layout.block import (
     edges_between,
@@ -247,10 +248,11 @@ def _lay_out_wired(
 def arrange_blocks(
     blocks: Sequence[Block],
     edges: Sequence[LayoutEdge],
+    groups: Sequence[LayoutGroup],
     params: LayoutParams,
     origin: CellPoint,
 ) -> list[list[Block]]:
-    """Place every block, wired ones in columns and the rest below them.
+    """Keep connected blocks together and pack independent frames in rows.
 
     Returns the blocks in rigid rows from top to bottom, so a caller that has
     to clear an obstacle can move one row without breaking the flow in it.
@@ -271,22 +273,55 @@ def arrange_blocks(
     flows = [part for part in parts if part[0].id not in parked_ids]
     flows.sort(key=lambda part: min(map(_block_order, part)))
 
-    rows: list[list[Block]] = []
-    top = origin.row
+    stages = {group.id: _stage_number(group.name) for group in groups}
+    components: list[_Component] = []
     for part in flows:
         ids = {block.id for block in part}
         inside = [wire for wire in wires if wire.source in ids]
         corners = _lay_out_wired(part, inside, params)
-        row = [
-            block.at(
-                CellPoint(
-                    origin.col + corners[block.id].col, top + corners[block.id].row
-                )
+        arranged = tuple(block.at(corners[block.id]) for block in part)
+        numbers: list[int] = []
+        for block in part:
+            stage = stages.get(block.id)
+            if stage is not None:
+                numbers.append(stage)
+        components.append(
+            _Component(
+                arranged,
+                bounding_rect(block.bounds for block in arranged),
+                bounding_rect(block.bounds for block in part).corner,
+                min(numbers, default=None),
             )
-            for block in part
-        ]
-        rows.append(row)
-        top = max(block.bounds.bottom for block in row) + params.group_gap_cells
+        )
+
+    rows: list[list[Block]] = []
+    placed: list[CellRect] = []
+    gap = params.group_gap_cells
+    top = origin.row
+    for parts_in_row in _rows_of(components, gap):
+        width = sum(part.bounds.width for part in parts_in_row) + gap * (
+            len(parts_in_row) - 1
+        )
+        # A short row can fit below the first frame even if the other
+        # columns are taller. Loose flows stay below all the frames.
+        row_pos = top
+        if parts_in_row[0].framed:
+            row_pos = origin.row
+            for rect in placed:
+                if rect.col < origin.col + width + gap:
+                    row_pos = max(row_pos, rect.bottom + gap)
+        col = origin.col
+        line: list[Block] = []
+        for part in parts_in_row:
+            bounds = part.bounds
+            line.extend(
+                block.moved(col - bounds.col, row_pos - bounds.row)
+                for block in part.blocks
+            )
+            placed.append(CellRect(col, row_pos, bounds.width, bounds.height))
+            col += bounds.width + gap
+            top = max(top, row_pos + bounds.height + gap)
+        rows.append(line)
     if parked:
         has_frame = any(block.frame is not None for block in parked)
         cells = wrap_strip(
@@ -300,6 +335,70 @@ def arrange_blocks(
                 for block, cell in zip(parked, cells, strict=True)
             ]
         )
+    return rows
+
+
+_STAGE_NUMBER = re.compile(r"^[ \t]*([0-9]{1,3})[.)][ \t]+")
+
+
+@dataclass(frozen=True, slots=True)
+class _Component:
+    blocks: tuple[Block, ...]
+    bounds: CellRect
+    corner: CellPoint
+    stage: int | None
+
+    @property
+    def framed(self) -> bool:
+        return any(block.frame is not None for block in self.blocks)
+
+
+def _stage_number(name: str) -> int | None:
+    found = _STAGE_NUMBER.match(name)
+    return None if found is None else int(found.group(1))
+
+
+def _columns_for(parts: Sequence[_Component], gap: int) -> int:
+    """Keep the largest possible fit on the same 16:9 canvas as placement."""
+    best = 1
+    best_score: tuple[int, int] | None = None
+    for columns in range(1, len(parts) + 1):
+        width = height = row_width = row_height = 0
+        for index, part in enumerate(parts):
+            if index % columns == 0:
+                height += row_height + (gap if index else 0)
+                row_width = row_height = 0
+            row_width += (gap if row_width else 0) + part.bounds.width
+            row_height = max(row_height, part.bounds.height)
+            width = max(width, row_width)
+        height += row_height
+        score = max(width * 9, height * 16), width * height
+        if best_score is None or score < best_score:
+            best = columns
+            best_score = score
+    return best
+
+
+def _rows_of(parts: list[_Component], gap: int) -> list[list[_Component]]:
+    """Wires order a component. Numbers apply only between components."""
+    framed = [part for part in parts if part.framed]
+    if len(framed) < 2:
+        return [[part] for part in parts]
+    numbered = len({part.stage for part in framed if part.stage is not None}) >= 2
+    if numbered:
+        framed.sort(
+            key=lambda part: (
+                part.stage is None,
+                part.stage if part.stage is not None else 0,
+                part.corner.row,
+                part.corner.col,
+            )
+        )
+    else:
+        framed.sort(key=lambda part: (part.corner.row, part.corner.col))
+    columns = _columns_for(framed, gap)
+    rows = [framed[index : index + columns] for index in range(0, len(framed), columns)]
+    rows.extend([part] for part in parts if not part.framed)
     return rows
 
 

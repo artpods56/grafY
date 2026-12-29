@@ -778,6 +778,84 @@ describe("planCellGraphCleanup: a single pipeline", () => {
 
 // --- 2. Branches and several experiments ------------------------------------
 
+describe("planCellGraphCleanup: shared services", () => {
+  function twoTexts() {
+    return documentOf(
+      [
+        sizedNode("a", "text.template", 0, 0),
+        sizedNode("b", "text.template", 0, 600),
+        sizedNode("first", "llm.structured_extractor", 0, 250),
+        sizedNode("second", "llm.structured_extractor", 0, 950),
+        ...["first-a", "first-b", "second-a", "second-b"].map((id, i) =>
+          sizedNode(id, "extract.structured", 500, i * 375),
+        ),
+      ],
+      ["first", "second"].flatMap((provider) =>
+        ["a", "b"].flatMap((text) => {
+          const reader = provider + "-" + text;
+          return [
+            edge("text-" + reader, text, "text", reader, "text"),
+            edge(
+              "service-" + reader,
+              provider,
+              "extractor",
+              reader,
+              "extractor",
+            ),
+          ];
+        }),
+      ),
+    );
+  }
+
+  it.each([
+    {
+      tuckProviders: true,
+      order: ["first-a", "second-a", "first-b", "second-b"],
+    },
+    {
+      tuckProviders: false,
+      order: ["first-a", "first-b", "second-a", "second-b"],
+    },
+  ])(
+    "orders the readers of two shared extractors with tuckProviders=$tuckProviders",
+    ({ tuckProviders, order }) => {
+      const source = twoTexts();
+
+      const { after } = planned(source, NO_CARDS, {
+        params: { tuckProviders },
+      });
+
+      const readers = foreground(after)
+        .filter((card) => card.id.includes("-"))
+        .sort((a, b) => a.row - b.row);
+      expect(readers.map((card) => card.id)).toEqual(order);
+    },
+  );
+
+  it.each(algorithms)(
+    "settles and undoes the shared services in %s",
+    (algorithm) => {
+      const source = twoTexts();
+      const options = { params: { algorithm } };
+
+      const { plan, before, after } = planned(source, NO_CARDS, options);
+
+      expect(clashes(foreground(after), 1)).toEqual([]);
+      expect(after.document.edges).toEqual(before.document.edges);
+
+      const repeat = tidied(after, options);
+
+      expect(repeat.plan.changed).toBe(false);
+
+      const undo = buildCleanupUndoPlan(after.document, plan.undoSnapshot);
+      const restored = applyCommands(after.document, undo.graphCommands);
+
+      expect(normalize(restored)).toEqual(normalize(before.document));
+    },
+  );
+});
+
 describe("planCellGraphCleanup: branches and stacked experiments", () => {
   function scenario() {
     const source = documentOf(
@@ -1166,6 +1244,47 @@ describe("planCellGraphCleanup: Graphs", () => {
       return { id, col: card.col - frame.col, row: card.row - frame.row };
     });
   };
+
+  it.each(algorithms)(
+    "uses numbered Graph titles for a whole-project %s cleanup",
+    (algorithm) => {
+      const graphs = [
+        { ...graph("end"), name: "10. Publish" },
+        { ...graph("start"), name: "1. Prepare" },
+        { ...graph("middle"), name: "2. Read" },
+      ];
+      const source = {
+        ...documentOf(
+          graphs.map(({ id }, index) => ({
+            ...sizedNode("step-" + id, "test.counter", 0, index * 600),
+            graph_id: id,
+          })),
+        ),
+        graphs,
+      };
+      const options = { params: { algorithm } };
+
+      const { plan, before, after } = planned(source, NO_CARDS, options);
+
+      const reading = frames(after).sort(
+        (a, b) => a.row - b.row || a.col - b.col,
+      );
+      expect(reading.map((c) => c.id)).toEqual([
+        "graph:start",
+        "graph:middle",
+        "graph:end",
+      ]);
+      expect(reading[0]!.row).toBe(reading[1]!.row);
+      expect(clashes(reading, GAP / 2)).toEqual([]);
+
+      const repeat = tidied(after, options);
+      const undo = buildCleanupUndoPlan(after.document, plan.undoSnapshot);
+      const restored = applyCommands(after.document, undo.graphCommands);
+
+      expect(repeat.plan.changed).toBe(false);
+      expect(normalize(restored)).toEqual(normalize(before.document));
+    },
+  );
 
   it("sets every frame apart, with its own members in it and nothing else", () => {
     const { source, layer } = scenario();

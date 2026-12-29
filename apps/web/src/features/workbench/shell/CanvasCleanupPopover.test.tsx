@@ -128,7 +128,7 @@ describe("CanvasCleanupPopover", () => {
     expect(container.textContent).toContain("Stack gap");
     expect(container.textContent).toContain("Experiment gap");
     expect(container.textContent).toContain("Resize cards to canonical sizes");
-    expect(container.textContent).toContain("Tuck single-use providers");
+    expect(container.textContent).toContain("Keep providers near steps");
     // Scope picker stays hidden until 2+ cards are selected
     expect(container.textContent).not.toContain("Whole canvas");
 

@@ -27,7 +27,7 @@ import {
 } from "../authoring/node-catalog";
 import { CellViewportLayer, useCellViewportApi } from "./CellCanvasContext";
 import { portColor, previewPoints } from "./cell-canvas-interaction-reducer";
-import { cellCornerRadius, type CellGlassLook } from "./cell-glass-stage";
+import { pipeCornerRadius, type CellGlassLook } from "./cell-glass-stage";
 import { DEFAULT_CELL_GLASS_LOOK } from "./cell-look";
 import {
   CARD_HEADER_HEIGHT,
@@ -636,7 +636,7 @@ export function CellContextualNodeDiscovery({
     height,
     anchor.y + CARD_HEADER_TOP * zoom,
   );
-  const radius = cellCornerRadius(look.corners);
+  const radius = pipeCornerRadius(look.corners);
   const end = preview?.socket ?? {
     x: socket.x + glide.x,
     y: socket.y + glide.y,

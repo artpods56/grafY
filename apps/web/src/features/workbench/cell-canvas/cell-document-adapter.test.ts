@@ -1385,18 +1385,24 @@ describe("artifact card pictures and output corner", () => {
     });
   });
 
-  it("puts the output on the bottom-right row, one row clear of the edge", () => {
-    const small = cardScene(ref("a")).graph.cards.find((c) => c.id === "card");
-    expect(small?.heightCells).toBe(6);
-    expect(small?.ports).toEqual([
-      expect.objectContaining({ id: "artifact-card-output", rowOffset: 4 }),
-    ]);
-    const tall = cardScene(ref("a"), {}, 300).graph.cards.find(
-      (c) => c.id === "card",
-    );
-    expect(tall?.heightCells).toBe(12);
-    expect(tall?.ports[0]).toMatchObject({ rowOffset: 10 });
-  });
+  it.each([150, 300])(
+    "keeps the artifact output on the first row at height %i",
+    (bodyHeight) => {
+      const image = ref("a");
+
+      const scene = cardScene(image, {}, bodyHeight);
+      const card = scene.graph.cards.find((c) => c.id === "card");
+
+      expect(card?.heightCells).toBe(bodyHeight / 25);
+      expect(card?.ports).toEqual([
+        expect.objectContaining({
+          id: "artifact-card-output",
+          direction: "output",
+          rowOffset: 1,
+        }),
+      ]);
+    },
+  );
 
   it("takes the resolved picture and a sequence's next two from the caller", () => {
     const single = cardScene(ref("a"), {
@@ -1475,7 +1481,7 @@ describe("artifact card pictures and output corner", () => {
       cellArtifactImageCells({ width: 1200, height: 1600 }, { width: 350 }),
     ).toEqual({ widthCells: 14, heightCells: 19 });
 
-    // End-to-end through the adapter: unsized portrait photo adjusts heightCells and its output port row.
+    // A tall portrait grows down from the fixed output row.
     const portrait = cardScene(
       ref("p", "file.png"),
       {
@@ -1496,7 +1502,7 @@ describe("artifact card pictures and output corner", () => {
     const card = portrait.graph.cards.find((c) => c.id === "card")!;
     expect(card.widthCells).toBe(10);
     expect(card.heightCells).toBe(14);
-    expect(card.ports[0]?.rowOffset).toBe(12);
+    expect(card.ports[0]?.rowOffset).toBe(1);
     expect(card.resizeBounds).toEqual({
       minWidthCells: 6,
       maxWidthCells: 48,

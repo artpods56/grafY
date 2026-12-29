@@ -24,6 +24,8 @@ import {
   type WorldPoint,
 } from "./cell-model";
 import { routeCellGraph } from "./cell-router";
+import { DEFAULT_CELL_ROUTING } from "./cell-look";
+import { splitPipeChannels } from "./pipe-channels";
 
 function port(
   id: string,
@@ -323,6 +325,154 @@ describe.each(Object.entries(GRAPHS))("routing the %s graph", (_, graph) => {
           }
         }
       }
+    },
+  );
+});
+
+describe("shared output channels", () => {
+  it.each([
+    ["preview", "ocr"],
+    ["ocr", "preview"],
+  ])(
+    "shares one vertical run to adjacent destination columns (%s first)",
+    (first, second) => {
+      const graph = {
+        cards: [
+          card("source", 0, 0, 6, 4, [port("out", "output", 1)]),
+          card("preview", 14, -5, 6, 4, [port("in", "input", 1)]),
+          card("ocr", 15, -13, 6, 4, [port("in", "input", 1)]),
+        ],
+        pipes: [first, second].map((id) => pipe(id, "source.out", id + ".in")),
+      };
+
+      const layout = routeCellGraph(graph, DEFAULT_CELL_ROUTING);
+      const preview = routed(layout, "preview").points;
+      const ocr = routed(layout, "ocr").points;
+
+      expect(preview).toHaveLength(4);
+      expect(ocr).toHaveLength(4);
+      expect(preview[1]).toEqual(ocr[1]);
+      expect(preview[2]!.x).toBe(ocr[2]!.x);
+      expect(preview[2]!.y).toBeGreaterThan(ocr[2]!.y);
+    },
+  );
+
+  it("keeps the second vertical clear of a card beyond the first turn", () => {
+    const graph = {
+      cards: [
+        card("source", 0, 0, 6, 4, [port("out", "output", 1)]),
+        card("preview", 14, -5, 6, 4, [port("in", "input", 1)]),
+        card("ocr", 15, -13, 6, 4, [port("in", "input", 1)]),
+        card("obstacle", 7, -9, 5, 3),
+      ],
+      pipes: [
+        pipe("preview", "source.out", "preview.in"),
+        pipe("ocr", "source.out", "ocr.in"),
+      ],
+    };
+
+    const layout = routeCellGraph(graph, {
+      ...DEFAULT_CELL_ROUTING,
+      underCards: "free",
+    });
+    const ocr = routed(layout, "ocr").points;
+
+    expect(ocr).toHaveLength(4);
+    expect(ocr[1]!.x).toBeGreaterThanOrEqual(12 * CELL_SIZE);
+  });
+
+  it("keeps the long crossing together after the local branches leave", () => {
+    const source = card("source", 0, 0, 6, 4, [port("out", "output", 1)]);
+    const near = card("near", 12, 8, 6, 4, [port("in", "input", 1)]);
+    const far = Array.from({ length: 12 }, (_, i) =>
+      card("target-" + i, i < 3 ? 70 : 86, (i - 1) * 7, 6, 4, [
+        port("in", "input", 1),
+      ]),
+    );
+    const graph = {
+      cards: [source, near, ...far],
+      pipes: [near, ...far].map(({ id }) => pipe(id, "source.out", id + ".in")),
+    };
+
+    const layout = routeCellGraph(graph, DEFAULT_CELL_ROUTING);
+    const { channels, branches } = splitPipeChannels([
+      ...layout.pipes.values(),
+    ]);
+
+    const crossing = channels.filter(({ points }) =>
+      segments(points).some(
+        ([a, b]) => a.x < 40 * CELL_SIZE && b.x > 40 * CELL_SIZE,
+      ),
+    );
+    expect(crossing).toHaveLength(1);
+    expect(crossing[0]!.pipeIds).toEqual(far.map(({ id }) => id));
+    expect(branches.size).toBe(13);
+    for (const { id } of far) {
+      expect(branches.get(id)![0]!.x).toBeGreaterThan(60 * CELL_SIZE);
+    }
+    expect(layout.deepCount).toBe(0);
+  });
+
+  it.each(OPTIONS)("fits one output in one gutter track with %o", (options) => {
+    const receivers = [12, 18, 24, 30].map((row) =>
+      card(String(row), 9, row, 6, 4, [port("in", "input", 1)]),
+    );
+    const graph = {
+      cards: [
+        card("source", 0, 0, 6, 4, [port("out", "output", 1)]),
+        ...receivers,
+      ],
+      pipes: receivers.map(({ id }) => pipe(id, "source.out", id + ".in")),
+    };
+
+    const result = routeCellGraph(graph, options);
+
+    const tracks = [...result.pipes.values()].map(({ points }) => points[1]!.x);
+    expect(new Set(tracks).size).toBe(1);
+    expect(result.deepCount).toBe(0);
+  });
+
+  it("keeps distinct output ports on separate tracks", () => {
+    const source = card("source", 0, 0, 6, 4, [
+      port("a", "output", 1),
+      port("b", "output", 2),
+    ]);
+    const receivers = ["a1", "a2", "b1", "b2"].map((id, i) =>
+      card(id, 28, 12 + i * 6, 6, 4, [port("in", "input", 1)]),
+    );
+    const graph = {
+      cards: [source, ...receivers],
+      pipes: receivers.map(({ id }) => pipe(id, "source." + id[0], id + ".in")),
+    };
+
+    const result = routeCellGraph(graph, DEFAULT_CELL_ROUTING);
+
+    const x = (id: string) => routed(result, id).points[1]!.x;
+    expect(x("a1")).toBe(x("a2"));
+    expect(x("b1")).toBe(x("b2"));
+    expect(x("a1")).not.toBe(x("b1"));
+  });
+
+  it.each([{ enabled: false }, { incompatible: true }])(
+    "leaves a broken or disabled connection out of an output channel (%o)",
+    (state) => {
+      const graph = {
+        cards: [
+          card("source", 0, 0, 6, 4, [port("out", "output", 1)]),
+          card("a", 26, 10, 6, 4, [port("in", "input", 1)]),
+          card("b", 26, 20, 6, 4, [port("in", "input", 1)]),
+        ],
+        pipes: [
+          pipe("a", "source.out", "a.in"),
+          { ...pipe("b", "source.out", "b.in"), ...state },
+        ],
+      };
+
+      const layout = routeCellGraph(graph, DEFAULT_CELL_ROUTING);
+      const result = splitPipeChannels([...layout.pipes.values()]);
+
+      expect(result.channels).toEqual([]);
+      expect(result.branches.size).toBe(0);
     },
   );
 });

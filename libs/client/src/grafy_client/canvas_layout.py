@@ -45,6 +45,7 @@ from grafy_client.models import CatalogArtifactType, NodeCatalog
 CANVAS_ORIGIN: Final = CellPoint(4, 5)
 
 _UNKNOWN_NODE_SIZE = (12, 8)
+_CARD_PORT_ROW = 1
 
 
 def estimate_canvas_sizes(
@@ -192,10 +193,12 @@ class _CanvasReader:
         for graph in self._canvas.graphs:
             corner = graph.empty_position
             if corner is None or graph.id in occupied:
-                frames.append(LayoutGroup(graph.id))
+                frames.append(LayoutGroup(graph.id, name=graph.name))
                 continue
             col, row = floor(corner.x / CELL_SIZE), floor(corner.y / CELL_SIZE)
-            frames.append(LayoutGroup(graph.id, empty_col=col, empty_row=row))
+            frames.append(
+                LayoutGroup(graph.id, empty_col=col, empty_row=row, name=graph.name)
+            )
         return frames
 
     def _read_boxes(self) -> Iterable[_Box]:
@@ -338,11 +341,6 @@ class _CanvasReader:
             for node_id, face in self._faces.items()
             if face is not None
         }
-        # An artifact card has its output near its foot.
-        card_rows = {
-            box.key: max(2, box.size[1] - 2) for box in self.boxes if box.kind == "card"
-        }
-
         edges = [
             LayoutEdge(
                 _key("node", edge.from_node),
@@ -361,7 +359,7 @@ class _CanvasReader:
                 LayoutEdge(
                     _key("card", card_id),
                     _key("node", origin.to_node),
-                    card_rows[_key("card", card_id)],
+                    _CARD_PORT_ROW,
                     row,
                     "origin",
                 )
@@ -372,7 +370,7 @@ class _CanvasReader:
                 _key("node", card.source.node_id),
                 _key("card", card.id),
                 outputs.get(card.source.node_id, {}).get(card.source.port, 1),
-                1,
+                _CARD_PORT_ROW,
                 "output_card",
             )
             for card in canvas.cards
@@ -385,7 +383,9 @@ class _CanvasReader:
             target = _key("card", binding.target_card_id)
             if frozenset((source, target)) not in connected:
                 edges.append(
-                    LayoutEdge(source, target, card_rows.get(source, 1), 1, "binding")
+                    LayoutEdge(
+                        source, target, _CARD_PORT_ROW, _CARD_PORT_ROW, "binding"
+                    )
                 )
         return edges
 

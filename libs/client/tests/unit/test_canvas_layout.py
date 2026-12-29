@@ -3,6 +3,7 @@
 from uuid import UUID
 
 import pytest
+import grafy_client.canvas_layout as canvas_layout
 from grafy_client import (
     CatalogNode,
     CatalogPort,
@@ -265,6 +266,31 @@ def test_source_card_stands_before_the_node_it_feeds(
     assert arranged.nodes[0].position.x == 600
 
 
+def test_source_card_uses_the_upper_output_row_regardless_of_its_height() -> None:
+    value = artifact(1, TABLE)
+    origin = CanvasOrigin(
+        id="origin-1",
+        to_node="a",
+        to_port="table",
+        value=value,
+        source_card_ids=("card-1",),
+    )
+    card = CanvasCard(
+        id="card-1",
+        position=CORNER,
+        layout=GraphPresentationCardLayout(width=500, body_height=700),
+        source=CardSourceArtifact(artifact_ref=value),
+    )
+    document = CanvasDocument(
+        nodes=(node("a", "demo.step"),), origins=(origin,), cards=(card,)
+    )
+
+    reader_type = getattr(canvas_layout, "_CanvasReader")
+    [edge] = reader_type(document, CATALOG).edges()
+
+    assert edge.source_port_row == 1
+
+
 def test_a_graph_is_framed_clear_of_a_loose_node() -> None:
     members = tuple(
         node(node_id, operator_id).model_copy(update={"graph_id": "read"})
@@ -285,6 +311,29 @@ def test_a_graph_is_framed_clear_of_a_loose_node() -> None:
     assert second.position == GraphPoint(x=400, y=0)
     # The frame ends below the taller step: its 7 rows and 2 cells of padding.
     assert loose.position.y >= 7 * 25 + 2 * 25
+
+
+def test_numbered_independent_graphs_follow_their_stage_names() -> None:
+    second = node("second", "demo.sink").model_copy(update={"graph_id": "two"})
+    first = node("first", "demo.sink", GraphPoint(x=0, y=1000)).model_copy(
+        update={"graph_id": "one"}
+    )
+    document = CanvasDocument(
+        graphs=(
+            CanvasGraph(id="two", name="2. Transform"),
+            CanvasGraph(id="one", name="1. Read"),
+        ),
+        nodes=(second, first),
+    )
+
+    arranged = arrange_document(document, CATALOG)
+
+    by_id = {entry.id: entry for entry in arranged.nodes}
+    assert by_id["first"].position.x < by_id["second"].position.x
+    assert by_id["first"].position.y == by_id["second"].position.y
+
+    settled = arrange_document(arranged, CATALOG)
+    assert settled == arranged
 
 
 def test_pinned_node_keeps_a_position_off_the_grid() -> None:

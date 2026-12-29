@@ -28,6 +28,8 @@ import {
 } from "./CellGlassOverlays";
 import type { NamedGraphPresentation } from "./named-graph-presentation";
 import { pipeEmphasis } from "./pipe-emphasis";
+import { splitPipeChannels } from "./pipe-channels";
+import { PipeChannelMenu } from "./PipeChannelMenu";
 import { CellAnnotationCard } from "./cards/CellAnnotationCard";
 import { CellNamedGraph } from "./cards/CellNamedGraph";
 import { CellArtifactCard, CellCollectionCard } from "./cards/CellArtifactCard";
@@ -110,9 +112,7 @@ import {
 } from "./cell-glass-stage";
 import { DEFAULT_CELL_GLASS_LOOK, DEFAULT_CELL_ROUTING } from "./cell-look";
 import {
-  ARTIFACT_CARD_OUTPUT_PORT_ID,
   CELL_SIZE,
-  artifactCardOutputRow,
   cardWorldRect,
   cellToWorldOrigin,
   portAnchorCenter,
@@ -902,6 +902,10 @@ export function CellCanvas({
   );
 
   const [hoveredPipeId, setHoveredPipeId] = React.useState<string | null>(null);
+  const [channelMenu, setChannelMenu] = React.useState<{
+    pipeIds: readonly string[];
+    point: WorldPoint;
+  } | null>(null);
   /** Cards sliding under a stack they just joined, drawn until they land. */
   const [stackTucks, setStackTucks] = React.useState<readonly StackTuck[]>([]);
   const stackTuckSeqRef = React.useRef(0);
@@ -1351,22 +1355,10 @@ export function CellCanvas({
         return card;
       }
       changed = true;
-      // An artifact card's output rides its bottom-right corner, so its port
-      // and pipe follow the grip while the resize is live.
-      const outputRow = artifactCardOutputRow(resizePreview.heightCells);
       return {
         ...card,
         widthCells: resizePreview.widthCells,
         heightCells: resizePreview.heightCells,
-        ports:
-          card.kind === "artifact"
-            ? card.ports.map((port) =>
-                port.id === ARTIFACT_CARD_OUTPUT_PORT_ID &&
-                port.rowOffset !== outputRow
-                  ? { ...port, rowOffset: outputRow }
-                  : port,
-              )
-            : card.ports,
       };
     });
     return changed ? { ...graph, cards } : graph;
@@ -1526,13 +1518,22 @@ export function CellCanvas({
     () => drawRoutes(dragFrame?.movingPipes ?? EMPTY_PIPES),
     [drawRoutes, dragFrame?.movingPipes],
   );
-  const drawnPaths = React.useMemo<CellPipePaths>(
-    () =>
-      obstacles
-        ? new Map(restingPipes.map((pipe) => [pipe.id, pipe]))
-        : restingLayout.pipes,
-    [obstacles, restingPipes, restingLayout.pipes],
+  const channels = React.useMemo(
+    () => splitPipeChannels(restingPipes),
+    [restingPipes],
   );
+  // A branch owns its own controls and marquee target. No single edge owns
+  // a shared run, so picking it opens the list of destinations instead.
+  const drawnPaths = React.useMemo<CellPipePaths>(() => {
+    if (!obstacles && !channels.branches.size) return restingLayout.pipes;
+    const paths = new Map<string, { points: readonly WorldPoint[] }>(
+      obstacles
+        ? restingPipes.map((pipe) => [pipe.id, pipe] as const)
+        : restingLayout.pipes,
+    );
+    for (const [id, points] of channels.branches) paths.set(id, { points });
+    return paths;
+  }, [obstacles, channels, restingPipes, restingLayout.pipes]);
 
   // Card selection changes the paint without invalidating hit paths or pills.
   const mutedPipeIds = React.useMemo(() => {
@@ -1568,6 +1569,9 @@ export function CellCanvas({
   ]);
 
   const highlightedPipeIds = React.useMemo(() => {
+    if (channelMenu) {
+      return new Set(hoveredPipeId ? [hoveredPipeId] : channelMenu.pipeIds);
+    }
     if (!selection.cardIds.size && !hoveredPipeId) return activePipeIds;
     const { highlighted } = pipeEmphasis(
       effectiveGraph.pipes,
@@ -1581,6 +1585,7 @@ export function CellCanvas({
     return highlighted.size ? highlighted : EMPTY_ID_SET;
   }, [
     activePipeIds,
+    channelMenu,
     effectiveGraph.pipes,
     hoveredPipeId,
     inspectedPipeId,
@@ -3201,6 +3206,10 @@ export function CellCanvas({
           viewSize={viewSize}
           look={look}
           restingPipes={restingPipes}
+          channels={channels}
+          onChannelSelect={(pipeIds, point) =>
+            setChannelMenu({ pipeIds, point })
+          }
           restingWells={resting.wells}
           movingPipes={movingPipes}
           movingWells={dragFrame?.movingWells ?? EMPTY_WELLS}
@@ -3428,6 +3437,17 @@ export function CellCanvas({
       </div>
       {/* Outside the root: a press on its portalled backdrop must not pan. */}
       {portChooser}
+      {channelMenu && (
+        <PipeChannelMenu
+          point={channelMenu.point}
+          pipeIds={channelMenu.pipeIds}
+          graph={effectiveGraph}
+          mutedPipeIds={mutedPipeIds}
+          onPreview={onPipeHover}
+          onPick={onPipeSelect}
+          onClose={() => setChannelMenu(null)}
+        />
+      )}
     </CellCanvasProvider>
   );
 }

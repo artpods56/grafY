@@ -25,7 +25,7 @@ import type {
 import {
   ARTIFACT_CARD_OUTPUT_PORT_ID,
   CELL_SIZE,
-  artifactCardOutputRow,
+  FIRST_PORT_ROW,
   portAnchorCenter,
   punchedPipePoints,
   punchedPortCardCentre,
@@ -1447,6 +1447,176 @@ describe("CellCanvas", () => {
     ).toBe("true");
   });
 
+  describe("shared output channels", () => {
+    const graph = {
+      cards: [
+        ...TEST_GRAPH.cards,
+        { ...TEST_GRAPH.cards[1]!, id: "other", title: "Lower", row: 12 },
+      ],
+      pipes: [
+        ...TEST_GRAPH.pipes,
+        { ...TEST_GRAPH.pipes[0]!, id: "pipe-2", targetCardId: "other" },
+      ],
+    };
+    const surfaceById = { ...TEST_SURFACES, other: TEST_SURFACES.sink! };
+    const props = { graph, surfaceById };
+
+    it("keeps the same shared stroke and both selectable tails at every zoom", () => {
+      const onHandleReady = vi.fn<(handle: CellCanvasHandle | null) => void>();
+      const { container, render } = mountCanvas({ ...props, onHandleReady });
+      const handle = onHandleReady.mock.calls[0]![0]!;
+      const channel = () =>
+        container.querySelector('[data-pipe-channel="2"] path');
+      const path = channel()?.getAttribute("d");
+      expect(path).toMatch(/^M328,112.5/);
+
+      for (const zoom of [0.15, 1, 2]) {
+        React.act(() => handle.viewAt(50, 50, zoom));
+
+        expect(channel()?.getAttribute("d")).toBe(path);
+        expect(
+          container.querySelectorAll("[data-pipe-channel-hit]"),
+        ).toHaveLength(1);
+        expect(container.querySelectorAll("[data-pipe-hit]")).toHaveLength(2);
+      }
+
+      render({ graph: TEST_GRAPH });
+
+      expect(channel()).toBeNull();
+      expect(
+        container.querySelector('[data-pipe-hit="pipe-1"]')?.getAttribute("d"),
+      ).toMatch(/^M328,112.5/);
+    });
+
+    it("keeps a straight branch on the channel from an artifact corner", () => {
+      const rowOffset = FIRST_PORT_ROW;
+      const source = graph.cards[0]!;
+      const artifact = {
+        ...source,
+        ports: [
+          { ...source.ports[0]!, id: ARTIFACT_CARD_OUTPUT_PORT_ID, rowOffset },
+        ],
+      };
+      const targets = graph.cards.slice(1).map((card) => ({
+        ...card,
+        col: 40,
+        ports: [{ ...card.ports[0]!, rowOffset }],
+      }));
+      const pipes = graph.pipes.map((pipe) => ({
+        ...pipe,
+        sourcePortId: ARTIFACT_CARD_OUTPUT_PORT_ID,
+      }));
+
+      const { container } = mountCanvas({
+        graph: { cards: [artifact, ...targets], pipes },
+        surfaceById,
+        look: { ...DEFAULT_CELL_GLASS_LOOK, corners: "sharp" },
+      });
+
+      const corner = punchedPortWorldCenter(artifact, artifact.ports[0]!);
+      const channel = container.querySelector('[data-pipe-channel-hit="2"]')!;
+      expect(channel.getAttribute("d")).toBe(
+        `M${corner.x},${corner.y} L937.5,${corner.y}`,
+      );
+    });
+
+    it("previews a destination and deletes just the chosen branch", async () => {
+      const onSelectionChange = vi.fn();
+      const onRemovePipes = vi.fn();
+      const { container } = mountCanvas({
+        ...props,
+        onSelectionChange,
+        onRemovePipes,
+      });
+      const channel = container.querySelector('[data-pipe-channel-hit="2"]')!;
+
+      await React.act(async () => {
+        channel.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+
+      const items = document.querySelectorAll('[role="menuitem"]');
+      expect(items).toHaveLength(2);
+      expect(items[1]!.textContent).toContain("Lower");
+      expect(onSelectionChange).not.toHaveBeenCalled();
+
+      React.act(() =>
+        items[1]!.dispatchEvent(
+          new PointerEvent("pointerover", { bubbles: true }),
+        ),
+      );
+
+      expect(
+        container
+          .querySelector('[data-pipe-channel="2"]')
+          ?.getAttribute("data-pipe-tone"),
+      ).toBe("highlighted");
+      expect(
+        container
+          .querySelector('[data-pipe="pipe-1"]')
+          ?.getAttribute("data-pipe-tone"),
+      ).toBe("dimmed");
+      expect(
+        container
+          .querySelector('[data-pipe="pipe-2"]')
+          ?.getAttribute("data-pipe-tone"),
+      ).toBe("highlighted");
+
+      await React.act(async () => {
+        items[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+
+      expect(onSelectionChange).toHaveBeenCalledExactlyOnceWith({
+        cardIds: new Set(),
+        pipeIds: new Set(["pipe-2"]),
+      });
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+
+      React.act(() =>
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" })),
+      );
+
+      expect(onRemovePipes).toHaveBeenCalledExactlyOnceWith(["pipe-2"]);
+    });
+
+    it("dismisses a stale choice when another editor removes a branch", async () => {
+      const onSelectionChange = vi.fn();
+      const { container, render } = mountCanvas({
+        ...props,
+        onSelectionChange,
+      });
+      const channel = container.querySelector('[data-pipe-channel-hit="2"]')!;
+      await React.act(async () => {
+        channel.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(2);
+
+      render({ graph: TEST_GRAPH, onSelectionChange });
+
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("selects the only visible branch directly in an isolated graph", () => {
+      const onSelectionChange = vi.fn();
+      const { container } = mountCanvas({
+        ...props,
+        mutedCardIds: new Set(["other"]),
+        onSelectionChange,
+      });
+      const channel = container.querySelector('[data-pipe-channel-hit="1"]')!;
+
+      React.act(() =>
+        channel.dispatchEvent(new MouseEvent("click", { bubbles: true })),
+      );
+
+      expect(onSelectionChange).toHaveBeenCalledExactlyOnceWith({
+        cardIds: new Set(),
+        pipeIds: new Set(["pipe-1"]),
+      });
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+    });
+  });
+
   it("changes pipe tones across card selections without rebuilding paths or anchors", () => {
     const graph = {
       cards: [
@@ -1483,7 +1653,10 @@ describe("CellCanvas", () => {
       expect(tones()).toEqual(["dimmed", "highlighted"]);
 
       render({ ...props, selectedCardIds: new Set() });
-      expect(tones()).toEqual([null, null]);
+      const shared = container.querySelector('[data-pipe-channel="2"]')!;
+      expect(shared.getAttribute("data-pipe-tone")).toBeNull();
+      expect(shared.querySelector("[data-strands]")).toBeTruthy();
+      expect(container.querySelectorAll("[data-pipe-hit]")).toHaveLength(2);
       expect(route).not.toHaveBeenCalled();
       expect(trace).not.toHaveBeenCalled();
       expect(solve).not.toHaveBeenCalled();
@@ -1660,60 +1833,48 @@ describe("CellCanvas", () => {
     );
   });
 
-  it("routes a flush artifact corner output into its hole instead of docking it when punched", () => {
-    const outputRow = artifactCardOutputRow(6);
-    const [source, sink] = TEST_GRAPH.cards;
-    const flush: CellGraph = {
-      cards: [
-        {
-          ...source!,
-          ports: [
-            {
-              ...source!.ports[0]!,
-              id: ARTIFACT_CARD_OUTPUT_PORT_ID,
-              rowOffset: outputRow,
-            },
-          ],
-        },
-        {
-          ...sink!,
-          col: source!.col + source!.widthCells,
-          ports: [{ ...sink!.ports[0]!, rowOffset: outputRow }],
-        },
-      ],
-      pipes: [
-        { ...TEST_GRAPH.pipes[0]!, sourcePortId: ARTIFACT_CARD_OUTPUT_PORT_ID },
-      ],
-    };
-    const pipeId = flush.pipes[0]!.id;
+  it.each(["recessed", "punched"] as const)(
+    "docks a flush artifact output with %s wells",
+    (well) => {
+      const outputRow = FIRST_PORT_ROW;
+      const [source, sink] = TEST_GRAPH.cards;
+      const flush: CellGraph = {
+        cards: [
+          {
+            ...source!,
+            ports: [
+              {
+                ...source!.ports[0]!,
+                id: ARTIFACT_CARD_OUTPUT_PORT_ID,
+                rowOffset: outputRow,
+              },
+            ],
+          },
+          {
+            ...sink!,
+            col: source!.col + source!.widthCells,
+            ports: [{ ...sink!.ports[0]!, rowOffset: outputRow }],
+          },
+        ],
+        pipes: [
+          {
+            ...TEST_GRAPH.pipes[0]!,
+            sourcePortId: ARTIFACT_CARD_OUTPUT_PORT_ID,
+          },
+        ],
+      };
+      const pipeId = flush.pipes[0]!.id;
 
-    // In the gutter the two ports share a row, so the seam bridges them.
-    const recessed = mountCanvas({
-      graph: flush,
-      look: { ...DEFAULT_CELL_GLASS_LOOK, well: "recessed" },
-    });
-    expect(
-      recessed.container.querySelector(`[data-docked-join="${pipeId}"]`),
-    ).not.toBeNull();
+      const { container } = mountCanvas({
+        graph: flush,
+        look: { ...DEFAULT_CELL_GLASS_LOOK, well },
+      });
 
-    // Punched, the output sits in the corner, below the row's midline: no
-    // bridge, a routed pipe that ends in the corner hole.
-    const punched = mountCanvas({
-      graph: flush,
-      look: { ...DEFAULT_CELL_GLASS_LOOK, well: "punched" },
-    });
-    expect(
-      punched.container.querySelector(`[data-docked-join="${pipeId}"]`),
-    ).toBeNull();
-    const corner = punchedPortWorldCenter(
-      flush.cards[0]!,
-      flush.cards[0]!.ports[0]!,
-    );
-    const path = punched.container
-      .querySelector(`[data-pipe="${pipeId}"] path`)
-      ?.getAttribute("d");
-    expect(path?.startsWith(`M${corner.x},${corner.y}`)).toBe(true);
-  });
+      expect(
+        container.querySelector(`[data-docked-join="${pipeId}"]`),
+      ).not.toBeNull();
+    },
+  );
 
   it("runs a staggered punched pipe down the seam between touching cards", () => {
     const [source, sink] = TEST_GRAPH.cards;
@@ -3131,7 +3292,7 @@ describe("punched pipe geometry", () => {
     ).toEqual([source, { x: 362.5, y: 112.5 }, { x: 362.5, y: 162.5 }, target]);
   });
 
-  it("pins an artifact card's output hole 22px in from its right and bottom while keeping its input on its row midline", () => {
+  it("keeps an artifact's output aligned with its first input through a resize", () => {
     const card = {
       id: "photo",
       kind: "artifact" as const,
@@ -3147,39 +3308,32 @@ describe("punched pipe geometry", () => {
       id: ARTIFACT_CARD_OUTPUT_PORT_ID,
       name: "artifact",
       direction: "output" as const,
-      rowOffset: artifactCardOutputRow(8),
+      rowOffset: FIRST_PORT_ROW,
       artifactTypeId: "image.jpeg",
       shape: "one" as const,
     };
-    // Card box 50..300 × 100..300: output sits 22px in from right and bottom.
-    expect(punchedPortCardCentre(card, output)).toEqual({ x: 228, y: 178 });
-    expect(punchedPortWorldCenter(card, output)).toEqual({ x: 278, y: 278 });
-    expect(portAnchorCenter(card, output, true)).toEqual({ x: 278, y: 278 });
-    // A resize moves it with the corner.
-    expect(
-      punchedPortCardCentre({ widthCells: 12, heightCells: 10 }, output),
-    ).toEqual({ x: 278, y: 228 });
-    // Recessed and flat, it keeps its row's gutter cell.
+    const input = {
+      ...output,
+      id: CARD_INPUT_HANDLE_ID,
+      direction: "input" as const,
+    };
+    const resized = { ...card, widthCells: 12, heightCells: 10 };
+
+    const initial = punchedPortCardCentre(card, output);
+    const resizedOutput = punchedPortCardCentre(resized, output);
+    const resizedInput = punchedPortCardCentre(resized, input);
+
+    expect(initial).toEqual({ x: 228, y: 37.5 });
+    expect(resizedOutput).toEqual({ x: 278, y: 37.5 });
+    expect(resizedInput).toEqual({ x: 22, y: 37.5 });
+    expect(portAnchorCenter(card, output, true)).toEqual({ x: 278, y: 137.5 });
     expect(portAnchorCenter(card, output, false)).toEqual({
       x: 312.5,
-      y: 262.5,
+      y: 137.5,
     });
-    // The feed's hole stays on its row midline so it aligns with operator outputs.
-    expect(
-      punchedPortCardCentre(card, {
-        ...output,
-        id: CARD_INPUT_HANDLE_ID,
-        direction: "input",
-        rowOffset: 2,
-      }),
-    ).toEqual({ x: 22, y: 62.5 });
-    // Any other output stays on its row midline.
-    expect(
-      punchedPortWorldCenter(card, { ...output, id: "out", rowOffset: 3 }),
-    ).toEqual({ x: 278, y: 187.5 });
   });
 
-  it("leaves a corner hole horizontally and steps to the gutter row outside the card", () => {
+  it("leaves an in-motion port horizontally and steps to the gutter row outside the card", () => {
     // The hole (278, 278) sits 15.5px below its gutter row (262.5).
     const source = { x: 278, y: 278 };
     const target = { x: 432, y: 212.5 };

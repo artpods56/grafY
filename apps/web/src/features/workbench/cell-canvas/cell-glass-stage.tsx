@@ -3,6 +3,7 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 
+import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
   ConnectorFitting,
@@ -13,6 +14,12 @@ import {
   type PipeDesign,
   type PipeFamily,
 } from "./pipe-visuals";
+import {
+  channelRuns,
+  type PipeChannel,
+  type PipeChannels,
+} from "./pipe-channels";
+import { crossingPaths } from "./pipe-crossings";
 import { pipePath, twinPaths, type Point } from "./pipe-path";
 import { PUNCH_OUTER_RADIUS, PUNCHED_CARD_CORNER_RADIUS } from "./cell-model";
 
@@ -89,6 +96,7 @@ export interface StageViewSize {
 
 export interface StagePipe {
   id: string;
+  sourceKey?: string;
   points: readonly Point[];
   color: string;
   /** A List[T] pipe, drawn as two strands. */
@@ -121,6 +129,8 @@ export interface CellGlassStageProps {
   viewSize: StageViewSize;
   look: CellGlassLook;
   restingPipes: readonly StagePipe[];
+  channels?: PipeChannels;
+  onChannelSelect?: (pipeIds: readonly string[], point: Point) => void;
   restingWells: readonly StageWell[];
   movingPipes: readonly StagePipe[];
   movingWells: readonly StageWell[];
@@ -154,6 +164,11 @@ export function cardPlateFill(
   const base = material === "liquid" ? tokens.colorSurface : tokens.colorChrome;
   const percent = Math.round(Math.min(1, Math.max(0, cardFill)) * 100);
   return `color-mix(in srgb, ${base} ${percent}%, transparent)`;
+}
+
+/** A broad sweep on open tracks, capped by the available run on tight bends. */
+export function pipeCornerRadius(corners: CellCorners): number {
+  return corners === "rounded" ? 24 : 0;
 }
 
 export function cellCornerRadius(corners: CellCorners): number {
@@ -201,6 +216,9 @@ const SHEET = {
   height: SHEET_REACH * 2,
 };
 const HIT_WIDTH = 22;
+// A long shared run must stay easy to pick in an overview. Keep its extra
+// hit area off the visible strokes and the closely spaced individual tails.
+const MIN_CHANNEL_HIT_PX = 8;
 const NO_WELLS: readonly StageWell[] = [];
 const PREVIEW_OPACITY = 0.85;
 
@@ -300,7 +318,14 @@ interface DrawnPipe {
   color: string;
   depth: Depth;
   disabled: boolean;
+  points: readonly Point[];
   paths: PipePaths;
+  crossings?: string;
+  /** Trace a picked branch all the way back through the shared runs. */
+  fullPaths?: PipePaths;
+  channel?: PipeChannel;
+  tree?: number;
+  members?: readonly DrawnPipe[];
 }
 
 type PipeLayers = readonly [
@@ -441,16 +466,64 @@ export function toDepth(depth: number): Depth {
 function drawPipes(
   pipes: readonly StagePipe[],
   radius: number,
+  channels?: PipeChannels,
+  showCrossings = false,
 ): readonly DrawnPipe[] {
-  return pipes.map((pipe) => ({
-    id: pipe.id,
-    color: pipe.color,
-    depth: toDepth(pipe.depth),
-    disabled: pipe.disabled === true,
-    paths: pipe.sequence
-      ? twinPaths(pipe.points, radius)
-      : { path: pipePath(pipe.points, radius) },
-  }));
+  const runs = channels?.channels.length
+    ? channelRuns(channels, radius)
+    : undefined;
+  const paths = (points: readonly Point[], sequence: boolean) => {
+    const run = runs?.get(points);
+    const vertices = run?.points ?? points;
+    return sequence
+      ? twinPaths(vertices, radius, run?.startsAtTangent)
+      : { path: pipePath(vertices, radius, run?.startsAtTangent) };
+  };
+  const routes: DrawnPipe[] = pipes.map((pipe) => {
+    const branch = channels?.branches.get(pipe.id);
+    const points = branch ?? pipe.points;
+    return {
+      id: pipe.id,
+      color: pipe.color,
+      depth: toDepth(pipe.depth),
+      disabled: pipe.disabled === true,
+      points,
+      tree: runs?.get(points)?.tree,
+      paths: paths(points, pipe.sequence),
+      fullPaths: branch ? paths(pipe.points, pipe.sequence) : undefined,
+    };
+  });
+  if (channels?.channels.length) {
+    const byId = new Map(pipes.map((pipe) => [pipe.id, pipe]));
+    for (const channel of channels.channels) {
+      const source = byId.get(channel.pipeIds[0]!)!;
+      routes.push({
+        id: JSON.stringify(channel.pipeIds),
+        channel,
+        color: source.color,
+        depth: toDepth(source.depth),
+        disabled: false,
+        points: channel.points,
+        tree: runs?.get(channel.points)?.tree,
+        paths: paths(channel.points, source.sequence),
+      });
+    }
+  }
+  // Keep the entire tree together in paint and hit order. Its crossing
+  // shadows must lie below every arm, including the ones curving away.
+  routes.sort(
+    (a, b) =>
+      b.depth - a.depth ||
+      (a.tree ?? 0) - (b.tree ?? 0) ||
+      (a.channel?.pipeIds.length ?? 1) - (b.channel?.pipeIds.length ?? 1),
+  );
+  if (showCrossings) {
+    const runs = routes.map((route) => (route.disabled ? [] : route.points));
+    for (const [index, path] of crossingPaths(runs, radius)) {
+      routes[index]!.crossings = path;
+    }
+  }
+  return routes;
 }
 
 /** The first straight run of a pipe out of its well, toward its exit. */
@@ -905,17 +978,43 @@ const PipeDrawing = React.memo(function PipeDrawing({
     (sharp ? 1 : DEPTH_GIRTH[pipe.depth]) * (tone === "highlighted" ? 1.16 : 1);
   return (
     <g
-      data-pipe={sharp ? undefined : pipe.id}
-      data-pipe-through={plane === "through" ? pipe.id : undefined}
+      data-pipe={sharp || pipe.channel ? undefined : pipe.id}
+      data-pipe-channel={sharp ? undefined : pipe.channel?.pipeIds.length}
+      data-pipe-through={
+        plane === "through" && !pipe.channel ? pipe.id : undefined
+      }
       data-pipe-wipe={plane === "wipe" ? pipe.id : undefined}
       data-pipe-tone={tone}
       data-pipe-disabled={pipe.disabled ? "true" : undefined}
       opacity={opacity === 1 ? undefined : opacity}
       strokeDasharray={pipe.disabled ? "7 5" : undefined}
     >
+      {plane === "resting" && pipe.crossings && emphasis === 1 ? (
+        <g data-pipe-crossing="" fill="none" strokeLinecap="round">
+          <g style={{ stroke: FLOOR }}>
+            <path
+              d={pipe.crossings}
+              strokeWidth={24 * girth}
+              strokeOpacity={0.18}
+            />
+            <path
+              d={pipe.crossings}
+              strokeWidth={19 * girth}
+              strokeOpacity={0.3}
+            />
+          </g>
+          <g stroke="black" transform="translate(0.5 1.25)">
+            <path
+              d={pipe.crossings}
+              strokeWidth={15 * girth}
+              strokeOpacity={0.12}
+            />
+          </g>
+        </g>
+      ) : null}
       <PipeBody
         design={design}
-        {...pipe.paths}
+        {...(plane === "wipe" ? (pipe.fullPaths ?? pipe.paths) : pipe.paths)}
         color={pipe.color}
         girth={girth}
         sharp={sharp}
@@ -923,6 +1022,61 @@ const PipeDrawing = React.memo(function PipeDrawing({
     </g>
   );
 });
+
+/** A shared run is as visible as its most visible branch. */
+function pipeTone(pipe: DrawnPipe, emphasis: PipeEmphasis): PipeTone {
+  if (!pipe.channel) return emphasis(pipe.id);
+  let result: PipeTone = "muted";
+  for (const id of pipe.channel.pipeIds) {
+    const tone = emphasis(id);
+    if (tone === "highlighted" || tone === undefined) return tone;
+    if (tone === "dimmed") result = tone;
+  }
+  return result;
+}
+
+/** Paint connected runs of the same colour as one SVG stroke. Otherwise
+ * each arm's opaque glass wall cuts the neighbouring cores at the fork.
+ * Picking and wiping always use the original individual paths. */
+function channelPaint(pipes: readonly DrawnPipe[]) {
+  const result: DrawnPipe[] = [];
+  for (let i = 0; i < pipes.length;) {
+    const first = pipes[i++]!;
+    const tree = first.tree;
+    if (!tree) {
+      result.push(first);
+      continue;
+    }
+    const start = i - 1;
+    while (i < pipes.length && pipes[i]!.tree === tree) i++;
+    const group = pipes.slice(start, i);
+
+    if (
+      group.length === 1 ||
+      group.some(
+        (p) =>
+          p.disabled ||
+          p.color !== first.color ||
+          !!p.paths.twin !== !!first.paths.twin,
+      )
+    ) {
+      result.push(...group);
+      continue;
+    }
+    const stem = group.reverse()[0]!;
+    result.push({
+      ...stem,
+      members: group,
+      paths: {
+        path: group.map((p) => p.paths.path).join(" "),
+        twin: stem.paths.twin && group.map((p) => p.paths.twin).join(" "),
+        centre: stem.paths.centre && group.map((p) => p.paths.centre).join(" "),
+      },
+      crossings: group.map((p) => p.crossings).join(""),
+    });
+  }
+  return result;
+}
 
 /** A pan or a drag frame leaves the resting bodies alone. */
 const PipeLayer = React.memo(function PipeLayer({
@@ -936,15 +1090,23 @@ const PipeLayer = React.memo(function PipeLayer({
   plane: PipePlane;
   emphasis: PipeEmphasis;
 }) {
+  // Split a compound stroke only when highlighting a subset of its arms.
+  const paint = pipes.flatMap((pipe) => {
+    if (!pipe.members) return pipe;
+    const tone = pipeTone(pipe, emphasis);
+    return pipe.members.some((member) => pipeTone(member, emphasis) !== tone)
+      ? pipe.members
+      : pipe;
+  });
   return (
     <>
-      {pipes.map((pipe) => (
+      {paint.map((pipe) => (
         <PipeDrawing
-          key={pipe.id}
+          key={(pipe.channel ? "channel:" : "pipe:") + pipe.id}
           pipe={pipe}
           design={design}
           plane={plane}
-          tone={emphasis(pipe.id)}
+          tone={pipeTone(pipe, emphasis)}
         />
       ))}
     </>
@@ -1336,8 +1498,9 @@ const RestingGlassPlane = React.memo(function RestingGlassPlane({
 }) {
   const wiped =
     wipedPipeId !== null && wipedIntensity > 0
-      ? pipes.find((pipe) => pipe.id === wipedPipeId)
+      ? pipes.find((pipe) => !pipe.channel && pipe.id === wipedPipeId)
       : undefined;
+  const wipePaths = wiped?.fullPaths ?? wiped?.paths;
   // Nothing is cut out of the frost and no well art is drawn. A viewport veil
   // matches the masked rect and skips the sheet's GPU-sized masks.
   if (wells.length === 0 && wiped === undefined) {
@@ -1361,9 +1524,9 @@ const RestingGlassPlane = React.memo(function RestingGlassPlane({
         <defs>
           <g id={CELL_WELL_SHAPES_ID}>
             {flat ? <WellHoles wells={wells} /> : null}
-            {wiped ? (
+            {wipePaths ? (
               <WipeStrokes
-                path={wiped.paths.centre ?? wiped.paths.path}
+                path={wipePaths.centre ?? wipePaths.path}
                 intensity={wipedIntensity}
               />
             ) : null}
@@ -1441,6 +1604,11 @@ const RestingGlassPlane = React.memo(function RestingGlassPlane({
   );
 });
 
+interface HitHandlers {
+  onHover: (pipe: DrawnPipe | null) => void;
+  onSelect: (pipe: DrawnPipe, event: React.MouseEvent) => void;
+}
+
 /** Invisible wide strokes along the resting pipes, for hover and select. */
 const HitPaths = React.memo(function HitPaths({
   pipes,
@@ -1448,27 +1616,35 @@ const HitPaths = React.memo(function HitPaths({
   onSelect,
 }: {
   pipes: readonly DrawnPipe[];
-  onHover: (id: string | null) => void;
-  onSelect: (id: string) => void;
-}) {
+} & HitHandlers) {
   return (
     <>
       {pipes.map((pipe) => (
         <path
-          key={pipe.id}
-          data-pipe-hit={pipe.id}
+          key={(pipe.channel ? "channel:" : "pipe:") + pipe.id}
+          data-pipe-hit={pipe.channel ? undefined : pipe.id}
+          data-pipe-channel-hit={pipe.channel?.pipeIds.length}
           d={pipe.paths.centre ?? pipe.paths.path}
           fill="none"
           stroke="transparent"
-          strokeWidth={HIT_WIDTH}
+          strokeWidth={pipe.channel ? undefined : HIT_WIDTH}
           {...stylex.props(s.hitPath)}
-          onPointerEnter={() => onHover(pipe.id)}
+          onPointerEnter={() => onHover(pipe)}
           onPointerLeave={() => onHover(null)}
           onClick={(event) => {
             event.stopPropagation();
-            onSelect(pipe.id);
+            onSelect(pipe, event);
           }}
-        />
+        >
+          {pipe.channel && pipe.channel.pipeIds.length > 1 ? (
+            <title>
+              {t("canvas.channel.count", {
+                count: pipe.channel.pipeIds.length,
+              })}{" "}
+              · {t("canvas.channel.choose")}
+            </title>
+          ) : null}
+        </path>
       ))}
     </>
   );
@@ -1489,15 +1665,14 @@ const PipeHitPlane = React.memo(function PipeHitPlane({
   zoom: number;
   pipes: readonly DrawnPipe[];
   dragging: boolean;
-  onHover: (id: string | null) => void;
-  onSelect: (id: string) => void;
-}) {
+} & HitHandlers) {
   return (
     <svg aria-hidden="true" {...stylex.props(s.hitSvg)}>
       {/* The paths inherit pointer-events, so a drag switches them off
           without re-rendering them. */}
       <g
         transform={`translate(${x} ${y}) scale(${zoom})`}
+        strokeWidth={Math.max(HIT_WIDTH, MIN_CHANNEL_HIT_PX / zoom)}
         style={{ pointerEvents: dragging ? "none" : "stroke" }}
       >
         <HitPaths pipes={pipes} onHover={onHover} onSelect={onSelect} />
@@ -1512,6 +1687,8 @@ export function CellGlassStage({
   viewSize,
   look,
   restingPipes,
+  channels,
+  onChannelSelect,
   restingWells,
   movingPipes,
   movingWells,
@@ -1533,21 +1710,21 @@ export function CellGlassStage({
   const stageMovingWells = punched ? NO_WELLS : movingWells;
   const design = pipeDesign(look.pipe, "opus");
   const blur = design === "line" ? 0 : look.blur;
-  const radius = cellCornerRadius(look.corners);
+  const radius = pipeCornerRadius(look.corners);
   const transform = planeTransform(x, y, zoom);
   const svgTransform = svgPlaneTransform(x, y, zoom);
   const viewBox = pipePlaneViewBox(viewSize);
 
   // Resting props keep their identity across drag frames, so these do too.
   const restingDrawn = React.useMemo(
-    () => drawPipes(restingPipes, radius),
-    [restingPipes, radius],
+    () => drawPipes(restingPipes, radius, channels, design !== "line"),
+    [restingPipes, radius, channels, design],
   );
   const restingLayers = React.useMemo<PipeLayers>(
     () => [
-      restingDrawn.filter((pipe) => pipe.depth === 0),
-      restingDrawn.filter((pipe) => pipe.depth === 1),
-      restingDrawn.filter((pipe) => pipe.depth === 2),
+      channelPaint(restingDrawn.filter((pipe) => pipe.depth === 0)),
+      channelPaint(restingDrawn.filter((pipe) => pipe.depth === 1)),
+      channelPaint(restingDrawn.filter((pipe) => pipe.depth === 2)),
     ],
     [restingDrawn],
   );
@@ -1555,21 +1732,41 @@ export function CellGlassStage({
     () => drawPipes(movingPipes, radius),
     [movingPipes, radius],
   );
+  // Keep the hit paths and the sharp wipe inside the isolated graph.
+  const interactivePipes = React.useMemo(() => {
+    if (!mutedPipeIds?.size) return restingDrawn;
+    const visible: DrawnPipe[] = [];
+    for (const pipe of restingDrawn) {
+      if (!pipe.channel) {
+        if (!mutedPipeIds.has(pipe.id)) visible.push(pipe);
+        continue;
+      }
+      const pipeIds = pipe.channel.pipeIds.filter(
+        (id) => !mutedPipeIds.has(id),
+      );
+      if (pipeIds.length)
+        visible.push({ ...pipe, channel: { ...pipe.channel, pipeIds } });
+    }
+    return visible;
+  }, [restingDrawn, mutedPipeIds]);
+  const [hoveredChannel, setHoveredChannel] = React.useState<DrawnPipe | null>(
+    null,
+  );
+  const channelFocus = React.useMemo(
+    () =>
+      hoveredChannel && interactivePipes.includes(hoveredChannel)
+        ? new Set(hoveredChannel.channel?.pipeIds)
+        : null,
+    [hoveredChannel, interactivePipes],
+  );
+  const focus = channelFocus ?? highlightedPipeIds;
   const emphasis = React.useCallback<PipeEmphasis>(
     (id) => {
       if (mutedPipeIds?.has(id)) return "muted";
-      if (!highlightedPipeIds?.size) return undefined;
-      return highlightedPipeIds.has(id) ? "highlighted" : "dimmed";
+      if (!focus?.size) return undefined;
+      return focus.has(id) ? "highlighted" : "dimmed";
     },
-    [highlightedPipeIds, mutedPipeIds],
-  );
-  // Keep the hit paths and the sharp wipe inside the isolated graph.
-  const interactivePipes = React.useMemo(
-    () =>
-      mutedPipeIds?.size
-        ? restingDrawn.filter((pipe) => !mutedPipeIds.has(pipe.id))
-        : restingDrawn,
-    [restingDrawn, mutedPipeIds],
+    [focus, mutedPipeIds],
   );
   const activeWipe =
     wipedPipeId !== null && emphasis(wipedPipeId) !== "dimmed"
@@ -1591,16 +1788,28 @@ export function CellGlassStage({
   // Stable handlers, so a caller's inline callbacks do not re-render the hits.
   const hoverRef = React.useRef(onPipeHover);
   const selectRef = React.useRef(onPipeSelect);
+  const channelRef = React.useRef(onChannelSelect);
   React.useLayoutEffect(() => {
     hoverRef.current = onPipeHover;
     selectRef.current = onPipeSelect;
+    channelRef.current = onChannelSelect;
   });
-  const handleHover = React.useCallback((id: string | null) => {
-    hoverRef.current?.(id);
+  const handleHover = React.useCallback((pipe: DrawnPipe | null) => {
+    setHoveredChannel(pipe?.channel ? pipe : null);
+    hoverRef.current?.(pipe && !pipe.channel ? pipe.id : null);
   }, []);
-  const handleSelect = React.useCallback((id: string) => {
-    selectRef.current?.(id);
-  }, []);
+  const handleSelect = React.useCallback<HitHandlers["onSelect"]>(
+    (pipe, event) => {
+      const ids = pipe.channel?.pipeIds;
+      if (ids && ids.length > 1) {
+        setHoveredChannel(null);
+        channelRef.current?.(ids, { x: event.clientX, y: event.clientY });
+      } else {
+        selectRef.current?.(ids?.[0] ?? pipe.id);
+      }
+    },
+    [],
+  );
 
   return (
     <>
@@ -1731,7 +1940,7 @@ export function CellConnectionPreview({
 }) {
   if (!preview) return null;
   const design = pipeDesign(look.pipe, "opus");
-  const radius = cellCornerRadius(look.corners);
+  const radius = pipeCornerRadius(look.corners);
   return (
     <div
       aria-hidden="true"
