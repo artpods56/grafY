@@ -95,9 +95,12 @@ This version has breaking changes — APIs, conventions, and file structure may 
   A grid nested per split remounts them.
 - Inside `PaneShell`, publish controls through `usePaneChrome`
   (`artifacts/presentation/pane-chrome-context.tsx`). Use `editorActions`
-  for Edit, Save and Cancel or Discard. The shell draws them at the top
-  right, after `headerTools` and before the pane menu. Put interaction tools
-  in the left `toolRail`, selection context and notices in `subHeader`,
+  for Edit and its completion actions. The main header starts with the
+  title, a vertical divider and a horizontal `toolRail` for interaction
+  tools and undo/redo. It ends with `headerTools`, Cancel and Done
+  (Discard changes and Save in an always-open editor), then the pane menu.
+  Anchor a single feature's inline editor to the feature, as with OCR text
+  on a polygon. Keep selection summaries and notices in `subHeader`,
   detailed properties in the right `inspector`, and navigation, zoom and
   status in the bottom `viewportBar`. A `subHeader` with
   a `subHeaderFoldWidth` moves up into the header in a pane that wide (ADR

@@ -1800,7 +1800,7 @@ it("waits for Original metadata when the background changes before the first thu
 
 it.each([
   ["card", "Edit regions", "Text region tools", "Close editor"],
-  ["Stage", "Edit regions", "Save", "Cancel"],
+  ["Stage", "Edit regions", "Done", "Cancel"],
 ])(
   "hides %s comparison controls during %s and restores them on close",
   async (surface, edit, active, close) => {
@@ -1861,8 +1861,13 @@ it.each([
 
       expect(control(active)).not.toBeNull();
       if (surface === "Stage") {
-        expect(control("Save")?.closest("header")).not.toBeNull();
+        expect(control("Done")?.closest("header")).not.toBeNull();
         expect(control("Cancel")?.closest("header")).not.toBeNull();
+        const toolbar = host.querySelector('header [role="toolbar"]');
+        expect(toolbar?.contains(control("Polygon"))).toBe(true);
+        expect(toolbar?.contains(control("Merge selected regions"))).toBe(true);
+        expect(toolbar?.contains(control("Delete selected region"))).toBe(true);
+        expect(toolbar?.contains(control("Undo"))).toBe(true);
       }
       expect(control("Scan source")).toBeNull();
       expect(control("Layer details")).toBeNull();

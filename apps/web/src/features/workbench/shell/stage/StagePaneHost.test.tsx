@@ -2720,7 +2720,10 @@ describe("Stage TIFF region cards", () => {
             >
               Remove outline
             </button>
-            {regionEditor.renderControls?.({ shortcutsActive: true })}
+            {regionEditor.renderControls?.({
+              shortcutsActive: true,
+              view: null,
+            })}
           </>
         );
       },
@@ -2755,7 +2758,7 @@ describe("Stage TIFF region cards", () => {
     await click(pane, "Edit regions");
     await click(pane, "Remove outline");
 
-    await click(pane, "Save");
+    await click(pane, "Done");
 
     expect(create).toHaveBeenCalledExactlyOnceWith("workspace", {
       artifact_type: regions.artifact_type,
@@ -2783,6 +2786,18 @@ describe("Stage TIFF region cards", () => {
     expect(pane.textContent).toContain("Edit regions");
   });
 
+  it("finishes an unchanged session without creating a version", async () => {
+    const pane = await openCard();
+    await click(pane, "Edit regions");
+    const controls = pane.querySelector('[data-pane-slot="editor-actions"]');
+    expect(controls?.textContent).toBe("CancelDone");
+
+    await click(pane, "Done");
+
+    expect(create).not.toHaveBeenCalled();
+    expect(pane.textContent).toContain("Edit regions");
+  });
+
   it.each([
     ["conflict", "Your edits were not applied"],
     ["forbidden", "You can no longer edit this card"],
@@ -2795,10 +2810,10 @@ describe("Stage TIFF region cards", () => {
       await click(pane, "Edit regions");
       await click(pane, "Remove outline");
 
-      await click(pane, "Save");
+      await click(pane, "Done");
 
       expect(pane.textContent).toContain(message);
-      expect(buttonNamed(pane, "Save").disabled).toBe(false);
+      expect(buttonNamed(pane, "Done").disabled).toBe(false);
     },
   );
 

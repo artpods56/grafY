@@ -11,6 +11,8 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { PaneShell } from "../../presentation/PaneShell";
+import type { AreaViewer } from "../../use-area-camera";
 import {
   createTiffTextRegionsEditorState,
   tiffTextRegionsEditorReducer,
@@ -31,6 +33,36 @@ import type {
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const roots: ReturnType<typeof createRoot>[] = [];
+
+function scanView() {
+  class Point {
+    readonly x: number;
+    readonly y: number;
+    constructor(x: number, y: number) {
+      this.x = x;
+      this.y = y;
+    }
+  }
+  const handlers = new Map<string, () => void>();
+  const offset = { x: 0, y: 0 };
+  const view = {
+    size: { width: 4000, height: 3000 },
+    PixelPoint: Point,
+    viewer: {
+      viewport: { getContainerSize: () => new Point(800, 600) },
+      world: {
+        getItemAt: () => ({
+          imageToViewerElementCoordinates: (p: Point) =>
+            new Point(p.x + offset.x, p.y + offset.y),
+        }),
+      },
+      addHandler: (name: string, handler: () => void) =>
+        handlers.set(name, handler),
+      removeHandler: (name: string) => handlers.delete(name),
+    },
+  } as unknown as AreaViewer;
+  return { view, offset, handlers };
+}
 
 /**
  * Drop every mounted editor.
@@ -158,7 +190,11 @@ type Mounted = {
   rerender: (props: Partial<TiffRegionsEditControlsProps>) => void;
 };
 
-function mount(props: Partial<TiffRegionsEditControlsProps> = {}): Mounted {
+function mount(
+  props: Partial<TiffRegionsEditControlsProps> = {},
+  surface: "card" | "pane" = "card",
+): Mounted {
+  const { view } = scanView();
   const actions: TiffTextRegionsEditorAction[] = [];
   const dispatch = vi.fn((action: TiffTextRegionsEditorAction) => {
     actions.push(action);
@@ -171,8 +207,9 @@ function mount(props: Partial<TiffRegionsEditControlsProps> = {}): Mounted {
   roots.push(root);
   const draw = (props: Partial<TiffRegionsEditControlsProps>) => {
     React.act(() => {
-      root.render(
+      const controls = (
         <TiffRegionsEditControls
+          view={view}
           state={state()}
           dispatch={dispatch}
           shortcutsActive
@@ -181,7 +218,16 @@ function mount(props: Partial<TiffRegionsEditControlsProps> = {}): Mounted {
           onSave={onSave}
           onClose={onClose}
           {...props}
-        />,
+        />
+      );
+      root.render(
+        surface === "pane" ? (
+          <PaneShell headerLeading="Scan" ariaLabel="Scan">
+            {controls}
+          </PaneShell>
+        ) : (
+          controls
+        ),
       );
     });
   };
@@ -467,7 +513,52 @@ describe("the tool rail", () => {
   });
 });
 
-describe("the reading bar", () => {
+describe("the reading popup", () => {
+  it("opens the selected reading over the scan without adding a header row", () => {
+    const { container, rerender } = mount({}, "pane");
+    const selected = state({ selection: { region: 0, vertex: null } });
+
+    rerender({ state: selected });
+
+    const input = text(container, "Region OCR text");
+    expect(input.closest('[data-pane-slot="body"]')).not.toBeNull();
+    expect(container.querySelector('[data-pane-slot="sub-header"]')).toBeNull();
+    expect(container.querySelector('header [role="toolbar"]')).not.toBeNull();
+    expect(input.value).toBe("Invoice 12");
+
+    rerender({ state: multiSelected(2) });
+
+    expect(
+      container.querySelector('[aria-label="Edit region text"]'),
+    ).toBeNull();
+    expect(container.textContent).toContain("2 regions selected");
+  });
+
+  it("follows the selected polygon and hides when it leaves the viewport", () => {
+    const { view, offset, handlers } = scanView();
+    const { container } = mount({
+      view,
+      state: state({ selection: { region: 0, vertex: null } }),
+    });
+    const popup = container.querySelector<HTMLElement>(
+      '[aria-label="Edit region text"]',
+    )?.parentElement;
+    const initialTop = Number.parseFloat(popup!.style.top);
+
+    offset.y = 120;
+    React.act(() => handlers.get("update-viewport")?.());
+
+    expect(initialTop).toBeGreaterThan(26);
+    expect(popup?.style.top).toBe(`${initialTop + 120}px`);
+
+    offset.x = -100;
+    React.act(() => handlers.get("update-viewport")?.());
+
+    expect(
+      container.querySelector('[aria-label="Edit region text"]'),
+    ).toBeNull();
+  });
+
   it("is not drawn when nothing has to be said", () => {
     const { container } = mount();
     expect(container.querySelector('[role="alert"]')).toBeNull();
@@ -549,23 +640,24 @@ describe("the reading bar", () => {
     expect(button(container, "Clear text").disabled).toBe(true);
   });
 
-  it("keeps editing keys to itself and gives Escape back to the field", () => {
-    const { container, actions } = mount({
-      state: state({ selection: { region: 0, vertex: null } }),
-    });
-    const input = text(container, "Region OCR text");
-    input.focus();
+  it.each(["Escape", "Enter"])(
+    "isolates typing and dismisses the popup with %s",
+    (dismissKey) => {
+      const { container, actions } = mount({
+        state: state({ selection: { region: 0, vertex: null } }),
+      });
+      const input = text(container, "Region OCR text");
+      input.focus();
 
-    expect(key({ key: "z", metaKey: true }, input)).toBe(false);
-    expect(key({ key: "Backspace" }, input)).toBe(false);
-    expect(actions).toEqual([]);
+      expect(key({ key: "z", metaKey: true }, input)).toBe(false);
+      expect(key({ key: "Backspace" }, input)).toBe(false);
+      expect(actions).toEqual([]);
 
-    key({ key: "Escape" }, input);
-    expect(document.activeElement).not.toBe(input);
-    // The pill answered Escape, so nothing further — not even the modal around it —
-    // is told the key was pressed.
-    expect(actions).toEqual([]);
-  });
+      key({ key: dismissKey }, input);
+
+      expect(actions).toEqual([{ type: "clear_selection" }]);
+    },
+  );
 });
 
 describe("the multi-selection bar", () => {

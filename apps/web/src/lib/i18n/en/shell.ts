@@ -135,6 +135,8 @@ export const shell = {
 
   "stage.backToCanvas": "Back to canvas",
   "stage.editor.editRegions": "Edit regions",
+  "stage.editor.tools": "Editing tools",
+  "stage.editor.done": "Done",
   "stage.editor.save": "Save",
   "stage.editor.saving": "Saving…",
   "stage.editor.cancel": "Cancel",

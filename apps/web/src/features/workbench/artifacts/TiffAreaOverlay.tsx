@@ -3,7 +3,6 @@ import {
   useEffect,
   useCallback,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type PointerEvent,
@@ -15,7 +14,6 @@ import {
   areaHit,
   areaProblem,
   numberLabel,
-  stripPosition,
   toSurface,
   wholePage,
   type AreaAction,
@@ -25,6 +23,7 @@ import {
   type Point,
   type TiffWindow,
 } from "./tiff-window";
+import { TiffFloatingStrip } from "./TiffFloatingStrip";
 import { sameArea } from "./image-frame";
 import { useAreaCamera, type AreaViewer } from "./use-area-camera";
 
@@ -131,56 +130,6 @@ function outline(area: TiffWindow, c: Camera, session?: AreaSession) {
         </text>
       )}
     </>
-  );
-}
-
-function FloatingStrip({
-  area,
-  camera,
-  children,
-  cancel,
-}: {
-  area: TiffWindow;
-  camera: Camera;
-  children: ReactNode;
-  cancel: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  useLayoutEffect(() => {
-    const el = ref.current!;
-    const measure = () =>
-      setSize({ width: el.offsetWidth, height: el.offsetHeight });
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <div
-      ref={ref}
-      style={{
-        position: "absolute",
-        ...stripPosition(area, size, camera),
-        zIndex: 4,
-        maxWidth: "calc(100% - 16px)",
-        background: tokens.colorSurface,
-        color: tokens.colorText,
-        fontSize: tokens.fontSizeXs,
-        padding: 4,
-        borderRadius: tokens.radiusSm,
-        boxShadow: "0 1px 5px rgb(0 0 0 / 30%)",
-      }}
-      onPointerDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Escape") cancel();
-      }}
-      onKeyUp={(e) => e.stopPropagation()}
-    >
-      {children}
-    </div>
   );
 }
 
@@ -481,9 +430,13 @@ export function TiffAreaOverlay(
         />
       )}
       {area && session?.strip && !draft?.drag && (
-        <FloatingStrip area={area} camera={camera} cancel={session.onCancel}>
+        <TiffFloatingStrip
+          area={area}
+          camera={camera}
+          cancel={session.onCancel}
+        >
           {session.strip}
-        </FloatingStrip>
+        </TiffFloatingStrip>
       )}
     </>
   );

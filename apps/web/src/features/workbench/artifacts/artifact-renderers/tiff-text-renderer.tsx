@@ -431,9 +431,10 @@ export function TiffTextArtifact({
             state,
             dispatch: dispatchEdit,
             onStartEdit: () => onEditingChange(true),
-            renderControls: ({ shortcutsActive }) =>
+            renderControls: ({ shortcutsActive, view }) =>
               state && (
                 <EditControls
+                  view={view}
                   state={state}
                   dispatch={dispatchEdit}
                   shortcutsActive={active && shortcutsActive}

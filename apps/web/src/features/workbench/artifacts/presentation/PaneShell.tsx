@@ -113,6 +113,16 @@ export const s = stylex.create({
   // Give the title the space left after tools. In narrow splits the viewer
   // tools can scroll, while editing and window controls stay reachable.
   editorLeading: { flex: "1 1 0%" },
+  // Give the title the remaining space up to its natural width. Tools
+  // follow it immediately and the title ellipsizes before controls shrink.
+  leadingWithRail: {
+    flex: "1 1 0%",
+    maxWidth: "max-content",
+  },
+  tightHead: {
+    paddingInline: 0,
+    gap: 1,
+  },
   editorTools: {
     flexShrink: 1,
     minWidth: 0,
@@ -268,25 +278,27 @@ function EditorActions({ actions }: { actions: PaneEditorActions }) {
       </Button>
     );
   }
+  const alwaysOpen = actions.kind === "always-open";
+  const confirmLabel = alwaysOpen
+    ? t("stage.editor.save")
+    : t("stage.editor.done");
   return (
     <>
       <Button
         size="xs"
-        variant={actions.dirty ? "primary" : "secondary"}
-        disabled={!actions.canSave || actions.saving}
-        onClick={actions.onSave}
+        variant="secondary"
+        disabled={actions.saving || (alwaysOpen && !actions.dirty)}
+        onClick={alwaysOpen ? actions.onDiscard : actions.onCancel}
       >
-        {actions.saving ? t("stage.editor.saving") : t("stage.editor.save")}
+        {alwaysOpen ? t("stage.editor.discard") : t("stage.editor.cancel")}
       </Button>
       <Button
         size="xs"
-        variant="ghost"
-        disabled={actions.saving || (actions.discardOnly && !actions.dirty)}
-        onClick={actions.onCancel}
+        variant="primary"
+        disabled={actions.saving || (alwaysOpen && !actions.canSave)}
+        onClick={alwaysOpen ? actions.onSave : actions.onDone}
       >
-        {actions.discardOnly
-          ? t("stage.editor.discard")
-          : t("stage.editor.cancel")}
+        {actions.saving ? t("stage.editor.saving") : confirmLabel}
       </Button>
     </>
   );
@@ -348,8 +360,8 @@ function markerAttributes(
 }
 
 /**
- * One workbench pane: a 36px header, an optional sub-header strip, the workspace
- * (tool rail, body, inspector) and an optional viewport bar. The body publishes
+ * One workbench pane: a 36px header with the title and tools, an optional
+ * sub-header, the workspace (body and inspector) and an optional viewport bar. The body publishes
  * the middle slots through `usePaneChrome`; the frame draws a slot only when it is
  * there, so a plain preview is a header over its content and nothing else.
  */
@@ -394,7 +406,13 @@ export function PaneShell({
   } = slots;
   const paneRef = React.useRef<HTMLElement>(null);
   const canFold = subHeader != null && subHeaderFoldWidth != null;
-  const paneWidth = usePaneWidth(paneRef, canFold);
+  const hasRail = Boolean(toolRail?.length);
+  const paneWidth = usePaneWidth(paneRef, canFold || hasRail);
+  // A full region toolbar shares the row with Cancel and Done. Map and
+  // area tools are shorter and have no editor actions at the end.
+  const measured = paneWidth !== null && paneWidth > 0;
+  const compactTools = measured && paneWidth < (editorActions ? 660 : 380);
+  const tight = hasRail && editorActions != null && measured && paneWidth < 320;
   const folded =
     canFold && paneWidth !== null && paneWidth >= subHeaderFoldWidth;
   const windowActions = paneWindowControls(
@@ -436,33 +454,49 @@ export function PaneShell({
         onPointerDown={onHeaderDragStart}
         {...stylex.props(
           s.head,
-          editorActions && s.editorHead,
+          (editorActions || hasRail) && s.editorHead,
+          tight && s.tightHead,
           active && s.headActive,
           onHeaderDragStart !== undefined && s.headDraggable,
         )}
       >
-        <div
-          {...stylex.props(
-            s.leading,
-            editorActions && s.editorLeading,
-            folded && s.leadingFolded,
-          )}
-        >
-          {onHeaderDragStart ? (
-            <span
-              data-pane-drag-handle=""
-              aria-hidden="true"
-              title={t("stage.dragPane")}
-              {...stylex.props(s.grip)}
-            >
-              <GripVertical size={12} />
-            </span>
-          ) : null}
-          {headerLeading}
-          {headerMeta != null ? (
-            <span {...stylex.props(s.meta)}>{headerMeta}</span>
-          ) : null}
-        </div>
+        {!tight && (
+          <div
+            {...stylex.props(
+              s.leading,
+              editorActions && s.editorLeading,
+              hasRail && s.leadingWithRail,
+              folded && s.leadingFolded,
+            )}
+          >
+            {onHeaderDragStart ? (
+              <span
+                data-pane-drag-handle=""
+                aria-hidden="true"
+                title={t("stage.dragPane")}
+                {...stylex.props(s.grip)}
+              >
+                <GripVertical size={12} />
+              </span>
+            ) : null}
+            {headerLeading}
+            {headerMeta != null ? (
+              <span {...stylex.props(s.meta)}>{headerMeta}</span>
+            ) : null}
+          </div>
+        )}
+        {toolRail?.length ? (
+          <>
+            {!tight && (
+              <span
+                role="separator"
+                aria-orientation="vertical"
+                {...stylex.props(s.rule)}
+              />
+            )}
+            <PaneToolRail groups={toolRail} compact={compactTools} />
+          </>
+        ) : null}
         {folded ? (
           <div data-pane-slot="header-fold" {...stylex.props(s.fold)}>
             <PaneSubHeaderPlacementContext.Provider value="header">
@@ -476,13 +510,19 @@ export function PaneShell({
         {headerTools != null ? (
           <div
             data-pane-slot="header-tools"
-            {...stylex.props(s.tools, editorActions && s.editorTools)}
+            {...stylex.props(
+              s.tools,
+              (editorActions || hasRail) && s.editorTools,
+            )}
           >
             {headerTools}
           </div>
         ) : null}
         {editorActions ? (
-          <div data-pane-slot="editor-actions" {...stylex.props(s.actions)}>
+          <div
+            data-pane-slot="editor-actions"
+            {...stylex.props(s.actions, headerTools == null && s.actionsAlone)}
+          >
             <EditorActions actions={editorActions} />
           </div>
         ) : null}
@@ -510,7 +550,6 @@ export function PaneShell({
         </div>
       ) : null}
       <div {...stylex.props(s.workspace)}>
-        {toolRail?.length ? <PaneToolRail groups={toolRail} /> : null}
         <div data-pane-slot="body" {...stylex.props(s.body)}>
           <PaneChromeProvider setSlots={setSlots}>
             {children}

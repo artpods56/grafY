@@ -4,13 +4,11 @@
  * The controls of the on-scan TIFF text-regions editor.
  *
  * A map scan carries 1,500+ regions, so there is no list of them here and there
- * never will be. A person works directly on the scan. The Stage draws the tools
- * in its left rail and the save actions in its header. A canvas card keeps the
- * floating controls on the right.
- * The bar along the top is the reading of the one region in hand, or the merge and
- * delete that a handful of shift-picked regions are given together, plus the
- * messages that must not be missed: a failed save, an about-to-be-thrown-away
- * edit, and the eraser mode, which leaves no cursor of its own to remind anyone.
+ * never will be. A person works directly on the scan. The Stage draws editing
+ * tools after the pane title and completion actions at the far end of the header.
+ * A canvas card keeps the floating controls on the right.
+ * The reading follows the selected polygon. Bulk actions and notices stay
+ * outside the scan in a pane.
  *
  * Nothing here decides anything about regions. It renders a reducer state, turns
  * clicks and keystrokes into actions, and keeps every gesture inside itself so the
@@ -43,9 +41,13 @@ import type {
 } from "../../presentation/chrome-types";
 import { usePaneChrome } from "../../presentation/pane-chrome-context";
 
-import type {
-  TiffTextRegionsEditorAction,
-  TiffTextRegionsEditorState,
+import { TiffFloatingStrip } from "../../TiffFloatingStrip";
+import { toSurface } from "../../tiff-window";
+import { useAreaCamera, type AreaViewer } from "../../use-area-camera";
+import {
+  polygonBounds,
+  type TiffTextRegionsEditorAction,
+  type TiffTextRegionsEditorState,
 } from "./tiff-text-regions-editor-reducer";
 import {
   MIN_POLYGON_VERTICES,
@@ -54,6 +56,7 @@ import {
 } from "./types";
 
 export interface TiffRegionsEditControlsProps {
+  view: AreaViewer | null;
   state: TiffTextRegionsEditorState;
   dispatch: React.Dispatch<TiffTextRegionsEditorAction>;
   /** False while another surface should own the document keys. */
@@ -132,6 +135,12 @@ const s = stylex.create({
     color: tokens.colorText,
     fontSize: tokens.fontSizeXs,
   },
+  paneContext: {
+    padding: 0,
+    backgroundColor: "transparent",
+    borderWidth: 0,
+    boxShadow: "none",
+  },
   /**
    * A message inside the pill. Its own wash is translucent, which is fine in a form
    * and useless over a scan, so the pill keeps the ground and the Notice keeps only
@@ -146,6 +155,13 @@ const s = stylex.create({
     fontSize: "inherit",
     lineHeight: 1.3,
   },
+  readingPopup: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    minWidth: 0,
+    paddingInlineStart: tokens.space1,
+  },
   /** Which region the reading belongs to, counted the way a person counts them. */
   badge: {
     flexShrink: 0,
@@ -154,7 +170,7 @@ const s = stylex.create({
     fontVariantNumeric: "tabular-nums",
     fontWeight: 600,
   },
-  /** The recognizer's own score for the words it read. */
+  /** The recognizer's confidence or the detector's score. */
   score: {
     flexShrink: 0,
     color: tokens.colorMuted,
@@ -165,8 +181,8 @@ const s = stylex.create({
     // The input takes whatever the pill has left after the badges, and gives ground
     // to none of them: a long transcription scrolls, the `#12` never disappears.
     flex: "1 1 auto",
-    minWidth: 80,
-    maxWidth: 320,
+    minWidth: 0,
+    width: 156,
   },
   /** How many regions the bulk pill is about. The count changes under the cursor. */
   count: {
@@ -186,7 +202,7 @@ const s = stylex.create({
   },
 });
 
-/** The region a keystroke or the reading bar is about, or nothing when the index is stale. */
+/** Return the selected region unless its index is stale. */
 function selectedRegion(
   state: TiffTextRegionsEditorState,
 ): { readonly index: number; readonly region: EditableTextRegion } | null {
@@ -227,8 +243,107 @@ function isTextEntry(target: EventTarget | null): boolean {
   );
 }
 
-/** The reading, merge, and delete strip. The card floats it; a pane puts it in the sub-header. */
+/** The input stays in screen pixels and follows the outline through pan and zoom. */
+function RegionReadingPopup({
+  inPane,
+  view,
+  selected: { index, region },
+  page,
+  dispatch,
+  saving,
+}: {
+  inPane: boolean;
+  view: AreaViewer;
+  selected: { index: number; region: EditableTextRegion };
+  page: number;
+  dispatch: React.Dispatch<TiffTextRegionsEditorAction>;
+  saving: boolean;
+}) {
+  const camera = useAreaCamera(view);
+  if (!camera) return null;
+  const { left, top, right, bottom } = polygonBounds(region.polygon);
+  const area = {
+    page,
+    col: left,
+    row: top,
+    width: right - left,
+    height: bottom - top,
+  };
+  const box = toSurface(area, camera);
+  if (
+    box.right < 0 ||
+    box.bottom < 0 ||
+    box.left > camera.width ||
+    box.top > camera.height
+  )
+    return null;
+
+  const reading = regionText(region);
+  const confidence = regionConfidence(region);
+  const dismiss = () => dispatch({ type: "clear_selection" });
+  return (
+    <TiffFloatingStrip area={area} camera={camera} cancel={dismiss}>
+      <div
+        role="group"
+        aria-label="Edit region text"
+        {...stylex.props(s.readingPopup)}
+      >
+        <span {...stylex.props(s.badge)}>{`#${index + 1}`}</span>
+        <TextInput
+          size={inPane ? "md" : "dense"}
+          aria-label="Region OCR text"
+          placeholder="Enter text…"
+          value={reading}
+          disabled={saving}
+          xstyle={s.reading}
+          onChange={(event) =>
+            dispatch({
+              type: "set_reading_text",
+              index,
+              text: event.target.value,
+            })
+          }
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              dismiss();
+            }
+          }}
+        />
+        {reading !== "" && (
+          <IconButton
+            label="Clear text"
+            size="2xs"
+            disabled={saving}
+            onClick={() => dispatch({ type: "clear_reading", index })}
+          >
+            <Eraser size={12} />
+          </IconButton>
+        )}
+        {confidence !== null && (
+          <span
+            title={
+              region.readingField === "reading" &&
+              region.reading?.confidence != null
+                ? "Recognition confidence"
+                : "Detection score"
+            }
+            {...stylex.props(s.score)}
+          >
+            {confidenceBadge(confidence)}
+          </span>
+        )}
+        <IconButton label="Close text editor" size="2xs" onClick={dismiss}>
+          <X size={12} />
+        </IconButton>
+      </div>
+    </TiffFloatingStrip>
+  );
+}
+
+/** The card floats this strip. A pane already has selection actions in its header. */
 function RegionEditStrip({
+  inPane = false,
   state,
   dispatch,
   saving,
@@ -237,6 +352,7 @@ function RegionEditStrip({
   onDiscard,
   onKeep,
 }: {
+  inPane?: boolean;
   state: TiffTextRegionsEditorState;
   dispatch: React.Dispatch<TiffTextRegionsEditorAction>;
   saving: boolean;
@@ -245,14 +361,10 @@ function RegionEditStrip({
   onDiscard: () => void;
   onKeep: () => void;
 }): React.ReactElement {
-  const readingRef = React.useRef<HTMLInputElement>(null);
   const multi = state.selectedRegions.length >= 2;
-  const selected = multi ? null : selectedRegion(state);
   const eraserHint =
     state.mode === "eraser" && state.selectedRegions.length === 0;
-  const reading = selected === null ? "" : regionText(selected.region);
-  const confidence =
-    selected === null ? null : regionConfidence(selected.region);
+  const context = stylex.props(s.pill, inPane && s.paneContext);
   return (
     <>
       {error !== null ? (
@@ -283,26 +395,30 @@ function RegionEditStrip({
         </div>
       ) : null}
       {multi ? (
-        <div className="nodrag nopan" {...stylex.props(s.pill)}>
+        <div className="nodrag nopan" {...context}>
           <span
             {...stylex.props(s.count)}
           >{`${state.selectedRegions.length} regions selected`}</span>
-          <Button
-            size="xs"
-            variant="primary"
-            disabled={saving}
-            onClick={() => dispatch({ type: "merge_selected_regions" })}
-          >
-            Merge
-          </Button>
-          <Button
-            size="xs"
-            variant="danger"
-            disabled={saving}
-            onClick={() => dispatch({ type: "delete_selected_region" })}
-          >
-            Delete
-          </Button>
+          {!inPane && (
+            <>
+              <Button
+                size="xs"
+                variant="primary"
+                disabled={saving}
+                onClick={() => dispatch({ type: "merge_selected_regions" })}
+              >
+                Merge
+              </Button>
+              <Button
+                size="xs"
+                variant="danger"
+                disabled={saving}
+                onClick={() => dispatch({ type: "delete_selected_region" })}
+              >
+                Delete
+              </Button>
+            </>
+          )}
           <IconButton
             label="Clear selection"
             size="2xs"
@@ -313,61 +429,13 @@ function RegionEditStrip({
           </IconButton>
         </div>
       ) : null}
-      {selected !== null ? (
-        <div
-          className="nodrag nopan"
-          {...stylex.props(s.pill)}
-          onKeyDown={(event) => {
-            // Typing belongs to the transcription, and a `Delete` in the middle
-            // of a word must not reach the shortcuts that eat a region. Escape is
-            // the one key a person means as "leave this field".
-            if (event.key === "Escape") readingRef.current?.blur();
-            event.stopPropagation();
-          }}
-        >
-          <span {...stylex.props(s.badge)}>{`#${selected.index + 1}`}</span>
-          <TextInput
-            ref={readingRef}
-            size="dense"
-            aria-label="Region OCR text"
-            placeholder="Enter text…"
-            value={reading}
-            disabled={saving}
-            xstyle={s.reading}
-            onChange={(event) =>
-              dispatch({
-                type: "set_reading_text",
-                index: selected.index,
-                text: event.target.value,
-              })
-            }
-          />
-          {reading !== "" ? (
-            <IconButton
-              label="Clear text"
-              size="2xs"
-              disabled={saving}
-              onClick={() =>
-                dispatch({ type: "clear_reading", index: selected.index })
-              }
-            >
-              <X size={11} />
-            </IconButton>
-          ) : null}
-          {confidence === null ? null : (
-            <span {...stylex.props(s.score)}>
-              {confidenceBadge(confidence)}
-            </span>
-          )}
-        </div>
-      ) : null}
       {eraserHint ? (
-        <div className="nodrag nopan" {...stylex.props(s.pill)}>
+        <div className="nodrag nopan" {...context}>
           <span {...stylex.props(s.hint)}>
             Eraser: click any region to remove
           </span>
           <IconButton
-            label="Done"
+            label={inPane ? "Stop erasing" : "Done"}
             size="2xs"
             disabled={saving}
             onClick={() => dispatch({ type: "set_mode", mode: "select" })}
@@ -431,6 +499,29 @@ function regionToolRail(
       ],
     },
     {
+      id: "selection",
+      items: [
+        {
+          id: "merge",
+          label: "Merge selected regions",
+          icon: Combine,
+          shortcut: "M",
+          disabled: state.selectedRegions.length < 2 || saving,
+          onSelect: () => dispatch({ type: "merge_selected_regions" }),
+        },
+        {
+          id: "delete",
+          label:
+            state.selectedRegions.length > 1
+              ? `Delete ${state.selectedRegions.length} selected regions`
+              : "Delete selected region",
+          icon: Trash2,
+          disabled: state.selectedRegions.length === 0 || saving,
+          onSelect: () => dispatch({ type: "delete_selected_region" }),
+        },
+      ],
+    },
+    {
       id: "history",
       items: [
         {
@@ -453,6 +544,7 @@ function regionToolRail(
 }
 
 export function TiffRegionsEditControls({
+  view,
   state,
   dispatch,
   shortcutsActive,
@@ -460,7 +552,7 @@ export function TiffRegionsEditControls({
   error,
   onSave,
   onClose,
-}: TiffRegionsEditControlsProps): React.ReactElement {
+}: TiffRegionsEditControlsProps): React.ReactElement | null {
   const [discardAsked, setDiscardAsked] = React.useState(false);
   const saveRef = React.useRef(onSave);
   React.useEffect(() => {
@@ -477,10 +569,7 @@ export function TiffRegionsEditControls({
     closeRef.current();
   }, []);
 
-  // Two or more regions in hand is its own subject: they are acted on in bulk, so
-  // the one region's transcription has nothing to say and is not drawn.
   const multi = state.selectedRegions.length >= 2;
-  const selected = multi ? null : selectedRegion(state);
   const eraserHint =
     state.mode === "eraser" && state.selectedRegions.length === 0;
   const iconSize = RAIL_ICON_SIZE;
@@ -512,20 +601,13 @@ export function TiffRegionsEditControls({
     onCloseDiscard: closeDiscardPrompt,
   });
 
-  const showStrip =
-    error !== null ||
-    confirmDiscard ||
-    multi ||
-    eraserHint ||
-    selected !== null;
+  const showStrip = error !== null || confirmDiscard || multi || eraserHint;
   const paneSlots = React.useMemo((): PaneChromeSlots => {
     return {
       editorActions: {
         kind: "editing",
-        dirty: state.isDirty,
-        canSave: state.isDirty,
         saving,
-        onSave: save,
+        onDone: state.isDirty ? save : discard,
         onCancel: requestClose,
       },
       subHeader: showStrip ? (
@@ -534,6 +616,7 @@ export function TiffRegionsEditControls({
           onPointerDown={(event) => event.stopPropagation()}
         >
           <RegionEditStrip
+            inPane
             state={state}
             dispatch={dispatch}
             saving={saving}
@@ -559,7 +642,23 @@ export function TiffRegionsEditControls({
     state,
   ]);
   const inPane = usePaneChrome(paneSlots);
-  if (inPane) return <></>;
+  const selected =
+    state.mode === "select" && !multi && !confirmDiscard
+      ? selectedRegion(state)
+      : null;
+  const readingPopup =
+    selected && view ? (
+      <RegionReadingPopup
+        key={selected.index}
+        inPane={inPane}
+        view={view}
+        selected={selected}
+        page={state.payload.window.page}
+        dispatch={dispatch}
+        saving={saving}
+      />
+    ) : null;
+  if (inPane) return readingPopup;
 
   return (
     <>
@@ -668,11 +767,8 @@ export function TiffRegionsEditControls({
         </IconButton>
       </div>
 
-      {error !== null ||
-      confirmDiscard ||
-      multi ||
-      eraserHint ||
-      selected !== null ? (
+      {readingPopup}
+      {showStrip ? (
         <div
           className="nodrag nopan"
           {...stylex.props(s.bar)}

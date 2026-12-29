@@ -48,6 +48,7 @@ import {
 } from "@/lib/api/images";
 import type { ImageInfo, TiffRegionDiff } from "@/lib/api/contract";
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import type { AreaViewer } from "./use-area-camera";
 import { TiffAreaOverlay, type AreaSession } from "./TiffAreaOverlay";
 import { TiffRegionsEditOverlay } from "./editors/tiff-text-regions/TiffRegionsEditOverlay";
 import type { EditableTextRegion } from "./editors/tiff-text-regions/types";
@@ -332,6 +333,7 @@ export interface TiffRegionEditorSession {
   readonly onStartEdit: () => void;
   readonly renderControls?: (ctx: {
     shortcutsActive: boolean;
+    view: AreaViewer | null;
   }) => React.ReactNode;
 }
 
@@ -1487,7 +1489,14 @@ function TiffPage({
               state={regionState}
               dispatch={regionDispatch}
             />
-            {regionEditor?.renderControls?.({ shortcutsActive })}
+            {regionEditor?.renderControls?.({
+              shortcutsActive,
+              view: {
+                viewer: opened.viewer,
+                PixelPoint: opened.Point,
+                size: info,
+              },
+            })}
           </>
         )}
       {!showMap && previewPolygons && opened && info && !editingRegions ? (

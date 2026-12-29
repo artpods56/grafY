@@ -51,14 +51,18 @@ a scan beside its regions and a table.
    Backspace or Delete on a chrome control does not reach the workbench's
    window listener.
 
-   Every artifact editor publishes `editorActions`. The shell puts a
-   labeled Edit action at the top right, after the viewer and live tools
-   (`headerTools`) and before the pane menu. Save and Cancel take its place
-   while editing. An always-open editor uses Discard changes to reset its
-   draft. This order holds regardless of which publisher mounts first.
-   Interaction tools and undo/redo live in the left `toolRail`. Selection
-   context and notices go in `subHeader`, detailed properties in the right
-   `inspector`, and navigation, zoom and status in the bottom `viewportBar`.
+   The main pane header starts with the title. A vertical divider separates
+   it from the horizontal `toolRail` for interaction tools and undo/redo.
+   In narrow splits these tools collapse into a menu in the same header.
+   At the right, viewer and live tools (`headerTools`) precede
+   `editorActions` and the pane menu. Cancel and Done replace Edit while
+   editing. Done saves a changed draft and closes the editor. An always-open
+   editor offers Discard changes and Save. This order holds regardless of
+   which publisher mounts first. An inline editor for a single feature,
+   such as a polygon's transcription, follows that feature in the viewport.
+   Selection summaries and notices go in `subHeader`, detailed properties
+   in the right `inspector`, and navigation, zoom and status in the bottom
+   `viewportBar`.
 
    A sub-header may name a `subHeaderFoldWidth`. From that pane width the
    strip moves up into the header after the title, and row 2 is gone; the

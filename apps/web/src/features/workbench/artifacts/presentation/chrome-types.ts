@@ -105,12 +105,16 @@ export type PaneEditorActions =
   | {
       kind: "editing";
       saving: boolean;
+      onDone: () => void;
+      onCancel: () => void;
+    }
+  | {
+      kind: "always-open";
+      saving: boolean;
+      dirty: boolean;
       canSave: boolean;
       onSave: () => void;
-      onCancel: () => void;
-      /** An always-open editor discards changes but stays open. */
-      discardOnly?: boolean;
-      dirty: boolean;
+      onDiscard: () => void;
     };
 
 /**
@@ -132,6 +136,7 @@ export interface PaneChromeSlots {
    * keeps its row. `usePaneSubHeaderPlacement` tells the strip where it is.
    */
   subHeaderFoldWidth?: number;
+  /** Grouped interaction tools after the pane title and its vertical divider. */
   toolRail?: readonly PaneToolGroup[];
   inspector?: PaneInspectorModel | null;
   viewportBar?: PaneViewportBarModel | null;

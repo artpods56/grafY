@@ -34,6 +34,7 @@ const fullSlots: PaneChromeSlots = {
         {
           id: "rect",
           label: "Rectangle",
+          active: false,
           shortcut: "R",
           icon: Square,
           onSelect: noop,
@@ -129,13 +130,15 @@ describe("PaneShell", () => {
     expect(html).toContain("Eraser armed");
 
     expect(html).toContain('role="toolbar"');
-    expect(html).toContain('aria-orientation="vertical"');
+    expect(html).toContain('aria-orientation="horizontal"');
     expect(html).toContain('title="Polygon (P)"');
     expect(html).toContain('aria-keyshortcuts="P"');
     expect(buttonTag(html, "Polygon")).toContain('aria-pressed="true"');
     expect(buttonTag(html, "Rectangle")).toContain('aria-pressed="false"');
-    // Two groups, one hairline between them.
-    expect(html.match(/role="separator"/g)).toHaveLength(1);
+    // One divider after the title and another between the two tool groups.
+    expect(
+      html.match(/role="separator" aria-orientation="vertical"/g),
+    ).toHaveLength(2);
 
     expect(html).toContain('role="complementary"');
     expect(html).toContain('aria-label="Region #12"');
@@ -218,7 +221,7 @@ describe("samePaneChromeSlots", () => {
   });
 });
 
-describe("PaneShell sub-header fold", () => {
+describe("PaneShell header layout", () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
   let paneWidth = 0;
@@ -289,6 +292,73 @@ describe("PaneShell sub-header fold", () => {
     subHeader: <Strip />,
     subHeaderFoldWidth: 1200,
   };
+
+  it("places the horizontal toolbar right after the title and its divider", () => {
+    const pane = mountPane(
+      900,
+      <Publisher slots={{ toolRail: fullSlots.toolRail }} />,
+    );
+
+    const tools = pane.querySelector('header [role="toolbar"]');
+    const divider = tools?.previousElementSibling;
+
+    expect(tools?.getAttribute("aria-orientation")).toBe("horizontal");
+    expect(divider?.getAttribute("role")).toBe("separator");
+    expect(divider?.getAttribute("aria-orientation")).toBe("vertical");
+    expect(divider?.previousElementSibling?.textContent).toBe("Review seats");
+    expect(pane.querySelector('[data-pane-slot="sub-header"]')).toBeNull();
+  });
+
+  it("keeps the same tools operable in the header of a narrow split", async () => {
+    const onSelect = vi.fn();
+    const toolRail = [
+      {
+        id: "draw",
+        items: [{ id: "polygon", label: "Polygon", icon: Pentagon, onSelect }],
+      },
+    ];
+    const pane = mountPane(255, <Publisher slots={{ toolRail }} />);
+    const resizePane = resize;
+    const trigger = pane.querySelector<HTMLButtonElement>(
+      'header button[aria-label="Editing tools"]',
+    );
+
+    await React.act(async () => trigger?.click());
+    const item = document.querySelector<HTMLElement>('[role="menuitem"]');
+    await React.act(async () => item?.click());
+
+    expect(item?.textContent).toBe("Polygon");
+    expect(onSelect).toHaveBeenCalledOnce();
+
+    paneWidth = 900;
+    React.act(() => resizePane?.());
+
+    expect(
+      pane.querySelector('header [role="toolbar"] [aria-label="Polygon"]'),
+    ).not.toBeNull();
+    expect(pane.querySelector('button[aria-label="Editing tools"]')).toBeNull();
+  });
+
+  it("lets Escape cancel an area edit from the closed tools menu", () => {
+    const onEscape = vi.fn();
+    const toolRail = [
+      {
+        id: "area",
+        onEscape,
+        items: [{ id: "draw", label: "Draw", icon: Square, onSelect: noop }],
+      },
+    ];
+    const pane = mountPane(300, <Publisher slots={{ toolRail }} />);
+    const trigger = pane.querySelector('button[aria-label="Editing tools"]');
+
+    React.act(() => {
+      trigger?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+
+    expect(onEscape).toHaveBeenCalledOnce();
+  });
 
   it("keeps the editor action after live tools even when the editor mounts first", () => {
     const edit = vi.fn();

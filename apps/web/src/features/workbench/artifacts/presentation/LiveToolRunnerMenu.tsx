@@ -69,7 +69,7 @@ const s = stylex.create({
   triggerLabel: {
     display: {
       default: "inline",
-      "@container pane-editor (max-width: 339px)": "none",
+      "@container pane-editor (max-width: 419px)": "none",
     },
   },
   triggerIcon: {

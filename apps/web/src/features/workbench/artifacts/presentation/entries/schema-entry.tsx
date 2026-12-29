@@ -298,13 +298,12 @@ function SchemaPaneEditor({
   const slots = React.useMemo<PaneChromeSlots>(
     () => ({
       editorActions: {
-        kind: "editing",
+        kind: "always-open",
         dirty,
         saving,
         canSave,
-        discardOnly: true,
         onSave: save,
-        onCancel: discard,
+        onDiscard: discard,
       },
       viewportBar: { statusText: status },
     }),
