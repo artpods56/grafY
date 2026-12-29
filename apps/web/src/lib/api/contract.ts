@@ -42,6 +42,9 @@ export type ArtifactRefSequence = Schemas["ArtifactRefSequence"];
 export type ArtifactOutputValue = Schemas["ArtifactOutputValue"];
 export type ArtifactSummary = Schemas["ArtifactSummaryResponse"];
 export type ArtifactValueFilter = Schemas["ArtifactValueFilter"];
+export type ArtifactSourceNamesRequest = Schemas["ArtifactSourceNamesRequest"];
+export type ArtifactSourceNamesResponse =
+  Schemas["ArtifactSourceNamesResponse"];
 export type CreateArtifactRequest = Schemas["CreateArtifactRequest"];
 export type CreateArtifactResponse = Schemas["CreateArtifactResponse"];
 export type ArtifactExportFormat = Schemas["ArtifactExportFormatResponse"];

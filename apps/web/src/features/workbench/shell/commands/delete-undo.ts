@@ -208,7 +208,8 @@ export function snapshotDelete(
   const cutLines = [...cards, ...changedCards.map((c) => c.before)].filter(
     (card) => card.source?.kind === "output",
   );
-  const pipeCount = edges.length + cutLines.length;
+  const pipeCount =
+    edges.length + cutLines.length + origins.length + changedOrigins.length;
   if (
     cardCount === 0 &&
     pipeCount === 0 &&

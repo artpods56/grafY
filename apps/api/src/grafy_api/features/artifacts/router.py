@@ -13,6 +13,8 @@ from grafy_api.features.artifacts.http import EditProject, ViewArtifacts
 from grafy_api.shared.http_cache import matches_current_etag
 from grafy_api.features.artifacts.lineage.router import router as lineage_router
 from grafy_api.features.artifacts.schemas import (
+    ArtifactSourceNamesRequest,
+    ArtifactSourceNamesResponse,
     CreateArtifactRequest,
     CreateArtifactResponse,
     WorkbenchErrorResponse,
@@ -55,6 +57,20 @@ async def create_artifact(
         derived_from_artifact_id=body.derived_from_artifact_id,
         created_at=created_at,
     )
+
+
+@router.post("/artifacts/source-names")
+async def get_artifact_source_names(
+    body: ArtifactSourceNamesRequest,
+    service: ArtifactContentDependency,
+    access: ViewArtifacts,
+) -> ArtifactSourceNamesResponse:
+    """Resolve display names even for artifacts outside the Library.
+
+    Unknown and unnamed artifacts are omitted. No artifact content is read.
+    """
+    names = await service.get_source_names(access.workspace_id, body.artifact_ids)
+    return ArtifactSourceNamesResponse(names=names)
 
 
 router.include_router(lineage_router)

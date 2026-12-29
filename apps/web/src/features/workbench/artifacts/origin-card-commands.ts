@@ -59,3 +59,35 @@ export function changeOriginCardReferences(
       ]
     : [{ kind: "remove_origins", origin_ids: [origin.id] }];
 }
+
+/** A single pipe may carry several slots, including cardless contributions.
+ * Keep the remaining sequence's identity, order, metadata and owner alignment. */
+export function removeOriginSlots(
+  origin: CanvasOrigin,
+  removed: ReadonlySet<number>,
+): GraphCommand[] {
+  const prior = origin.value;
+  if ("item_refs" in prior) {
+    const item_refs = prior.item_refs.filter((_, index) => !removed.has(index));
+    if (item_refs.length) {
+      const owners = origin.source_card_ids;
+      return [
+        {
+          kind: "update_origin",
+          origin_id: origin.id,
+          update: {
+            value: { ...prior, item_refs },
+            ...(owners
+              ? {
+                  source_card_ids: owners.filter(
+                    (_, index) => !removed.has(index),
+                  ),
+                }
+              : {}),
+          },
+        },
+      ];
+    }
+  }
+  return [{ kind: "remove_origins", origin_ids: [origin.id] }];
+}

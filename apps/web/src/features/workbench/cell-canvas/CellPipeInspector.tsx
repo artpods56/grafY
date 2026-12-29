@@ -50,6 +50,14 @@ const s = stylex.create({
     overflowY: "auto",
     maxHeight: "inherit",
   },
+  sources: {
+    fontSize: tokens.fontSizeXs,
+    overflowWrap: "anywhere",
+    overflowY: "auto",
+    maxHeight: "120px",
+    flexShrink: 0,
+    paddingInlineStart: "18px",
+  },
   header: {
     display: "flex",
     alignItems: "flex-start",
@@ -577,6 +585,13 @@ function OriginPipeInspectorBody({
 
   return (
     <>
+      {edge.data.sourceNames?.length ? (
+        <ol {...stylex.props(s.sources)}>
+          {edge.data.sourceNames.map((name, index) => (
+            <li key={index}>{name}</li>
+          ))}
+        </ol>
+      ) : null}
       {showCollectionModes ? (
         <CollectionModeSection
           mode={collectionMode}

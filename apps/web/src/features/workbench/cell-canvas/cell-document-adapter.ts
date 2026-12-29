@@ -40,6 +40,7 @@ import {
 } from "./cell-pipe-adapter";
 
 import { buildGraphFrameCards } from "./cell-graph-adapter";
+import { directOriginCards } from "./direct-origin-cards";
 import { withGraphFrames } from "./graph-frame-cards";
 
 export function cellGraphFromAuthoredDocument(
@@ -126,6 +127,19 @@ export function cellGraphFromAuthoredDocument(
     (nodeId) => stepTitles.get(nodeId) ?? nodeId,
   );
 
+  const content = [...operators.cards, ...artifacts.cards, ...notes.cards];
+  const direct = directOriginCards(content, options?.originLinks ?? []);
+  if (direct.length) {
+    for (const frame of frames.surfaces.values()) {
+      const members = new Set(frame.memberIds);
+      frame.memberIds = [
+        ...frame.memberIds,
+        ...direct
+          .filter((card) => members.has(card.originSource.targetCardId))
+          .map((card) => card.id),
+      ];
+    }
+  }
   const surfaceById = Object.fromEntries<CellCardSurfaceData>([
     ...operators.surfaces,
     ...artifacts.surfaces,
@@ -133,7 +147,7 @@ export function cellGraphFromAuthoredDocument(
     ...frames.surfaces,
   ]);
   const cards = withGraphFrames(
-    [...operators.cards, ...artifacts.cards, ...notes.cards, ...frames.cards],
+    [...content, ...direct, ...frames.cards],
     surfaceById,
   );
 

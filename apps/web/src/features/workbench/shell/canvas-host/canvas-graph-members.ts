@@ -32,7 +32,9 @@ export function visibleCanvasGraph(
   const omit = new Set(
     groups.filter((group) => hidden.has(group.id)).flatMap(groupCards),
   );
-  const cards = graph.cards.filter((card) => !omit.has(card.id));
+  const cards = graph.cards.filter(
+    (card) => !omit.has(card.originSource?.targetCardId ?? card.id),
+  );
   if (cards.length === graph.cards.length) return graph;
   const ids = new Set(cards.map(({ id }) => id));
   return {

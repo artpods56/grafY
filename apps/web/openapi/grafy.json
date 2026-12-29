@@ -723,6 +723,45 @@
         "title": "ArtifactRefSequence",
         "type": "object"
       },
+      "ArtifactSourceNamesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Artifact Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "artifact_ids"
+        ],
+        "title": "ArtifactSourceNamesRequest",
+        "type": "object"
+      },
+      "ArtifactSourceNamesResponse": {
+        "properties": {
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Names",
+            "type": "object"
+          }
+        },
+        "required": [
+          "names"
+        ],
+        "title": "ArtifactSourceNamesResponse",
+        "type": "object"
+      },
       "ArtifactSummaryResponse": {
         "properties": {
           "artifact_id": {
@@ -18690,6 +18729,68 @@
           }
         ],
         "summary": "Resolve Artifact Lineage",
+        "tags": [
+          "workbench"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/artifacts/source-names": {
+      "post": {
+        "description": "Resolve display names even for artifacts outside the Library.\n\nUnknown and unnamed artifacts are omitted. No artifact content is read.",
+        "operationId": "get_artifact_source_names_v1_workspaces__workspace_id__artifacts_source_names_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtifactSourceNamesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactSourceNamesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Artifact Source Names",
         "tags": [
           "workbench"
         ]

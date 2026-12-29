@@ -95,6 +95,12 @@ class ArtifactContentService:
             formats.extend(spec.export_formats)
         return formats
 
+    async def get_source_names(
+        self, workspace_id: UUID, artifact_ids: Collection[UUID]
+    ) -> dict[UUID, str]:
+        async with self._uow as uow:
+            return await uow.artifacts.get_source_names(workspace_id, artifact_ids)
+
     async def get_many(
         self, workspace_id: UUID, artifact_ids: Collection[UUID]
     ) -> dict[UUID, ArtifactObject]:

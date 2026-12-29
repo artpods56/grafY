@@ -61,6 +61,7 @@ import {
 import {
   formatLibraryByteSize,
   libraryFileDisplayName,
+  libraryTypeTitles,
 } from "../artifacts/side-panel/library-tree";
 import type { CellConnectionEnds } from "../cell-canvas/CellCanvas";
 import type { CellCardPipeRemoveAction } from "../cell-canvas/CellPipeInspector";
@@ -99,7 +100,10 @@ import type {
 } from "../authoring/graph-document";
 import { callPathsByGraph } from "../authoring/project-graphs";
 import type { ResolvedGraphSemantics } from "../authoring/graph-semantics";
-import { changeOriginCardReferences } from "../artifacts/origin-card-commands";
+import {
+  changeOriginCardReferences,
+  removeOriginSlots,
+} from "../artifacts/origin-card-commands";
 import {
   instanceKeyText,
   type PresenceParticipant,
@@ -787,6 +791,7 @@ export function buildWorkbenchCellScene({
   artifactCardNodes,
   artifactOriginEdges,
   libraryItemsByArtifactId,
+  sourceNamesByArtifactId,
   imageNaturalSizes,
   pdfPageInfos,
   onRetryPdfInfo,
@@ -821,6 +826,7 @@ export function buildWorkbenchCellScene({
   artifactOriginEdges?: readonly ArtifactOriginEdge[];
   /** The Library's files by artifact id, to name a card's single artifact. */
   libraryItemsByArtifactId?: ReadonlyMap<string, PlacedLibraryItem>;
+  sourceNamesByArtifactId?: ReadonlyMap<string, string>;
   /** Decoded natural pixel dimensions by image content URL, for auto-fit cards. */
   imageNaturalSizes?: ReadonlyMap<string, { width: number; height: number }>;
   /** Loaded page counts or preview errors for single-PDF cards, by artifact id. */
@@ -1133,14 +1139,38 @@ export function buildWorkbenchCellScene({
   const originsById = new Map(
     document.origins.map((origin) => [origin.id, origin]),
   );
+  const typeTitles = libraryTypeTitles(registry.artifact_types);
   const originLinks: CellOriginLink[] | undefined = artifactOriginEdges
     ? artifactOriginEdges.flatMap((edge): CellOriginLink[] => {
         if (!edge.targetPort) return [];
         const origin = originsById.get(edge.data.originId);
+        let direct: CellOriginLink["direct"];
+        if (edge.data.direct && origin) {
+          const value = origin.value;
+          const typeLabel = formatArtifactTypeLabel(
+            { id: value.artifact_type, schema_version: value.schema_version },
+            registry.artifact_types,
+          );
+          const names = edge.data.direct.map((ref) => {
+            const item = libraryItemsByArtifactId?.get(ref.artifact_id);
+            const name = item
+              ? libraryFileDisplayName(item, typeTitles)
+              : sourceNamesByArtifactId?.get(ref.artifact_id);
+            return name || `${typeLabel} · ${ref.artifact_id.slice(0, 8)}`;
+          });
+          direct = {
+            names,
+            typeLabel,
+            artifactTypeId: value.artifact_type,
+            schemaVersion: value.schema_version,
+            sequence: "item_refs" in value,
+          };
+        }
         return [
           {
             id: edge.id,
             originId: edge.data.originId,
+            direct,
             sourceCardId: edge.source,
             targetCardId: edge.target,
             targetPortId: targetPortId(edge.targetPort, edge.targetPlug),
@@ -1573,9 +1603,16 @@ export function partitionCellRemovals(
   );
   const removedCardIds = removedCards.map(({ id }) => id);
 
+  const cutSlots = new Map<string, Set<number>>();
   const cutSources = new Map<string, Set<string>>();
   for (const edge of artifactOriginEdges) {
-    if (!pipes.has(edge.id)) continue;
+    if (!pipes.has(edge.id) && !removed.has(edge.source)) continue;
+    if (edge.data.referenceIndexes) {
+      const slots = cutSlots.get(edge.data.originId) ?? new Set<number>();
+      for (const index of edge.data.referenceIndexes) slots.add(index);
+      cutSlots.set(edge.data.originId, slots);
+      continue;
+    }
     const sources = cutSources.get(edge.data.originId) ?? new Set<string>();
     cutSources.set(edge.data.originId, sources.add(edge.source));
   }
@@ -1587,6 +1624,13 @@ export function partitionCellRemovals(
     for (const card of removedCards) {
       if (originBelongsToCard(origin, card.id, card.data.artifactRef))
         sources.add(card.id);
+    }
+    const slots = cutSlots.get(origin.id);
+    if (slots) {
+      origin.source_card_ids?.forEach((owner, index) => {
+        if (owner && sources.has(owner)) slots.add(index);
+      });
+      return removeOriginSlots(origin, slots);
     }
     return sources.size ? changeOriginCardReferences(origin, sources) : [];
   });

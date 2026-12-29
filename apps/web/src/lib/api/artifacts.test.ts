@@ -5,6 +5,7 @@ import {
   createArtifact,
   createdArtifactToRef,
   fetchArtifactJsonPayload,
+  getArtifactSourceNames,
   thumbnailUrlAtEdge,
 } from "./artifacts";
 
@@ -150,4 +151,27 @@ describe("thumbnailUrlAtEdge", () => {
     );
     expect(thumbnailUrlAtEdge("blob:local", 256)).toBe("blob:local");
   });
+});
+
+it("batches name lookups for direct lists outside the Library", async () => {
+  const ids = Array.from({ length: 1001 }, (_, i) => String(i));
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(jsonResponse({ names: { "0": "First.csv" } }))
+    .mockResolvedValueOnce(jsonResponse({ names: { "1000": "Last.csv" } }));
+  vi.stubGlobal("fetch", fetchMock);
+
+  const names = await getArtifactSourceNames(WORKSPACE_ID, ids);
+
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock.mock.calls[0]?.[0]).toBe(
+    "/api/v1/workspaces/workspace%2F1/artifacts/source-names",
+  );
+  expect(JSON.parse(fetchMock.mock.calls[1]?.[1].body)).toEqual({
+    artifact_ids: ["1000"],
+  });
+  expect([...names]).toEqual([
+    ["0", "First.csv"],
+    ["1000", "Last.csv"],
+  ]);
 });

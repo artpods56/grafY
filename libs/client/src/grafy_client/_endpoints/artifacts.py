@@ -130,6 +130,22 @@ class ArtifactsEndpoints(BaseEndpoints):
             headers=headers,
         )
 
+    async def get_artifact_source_names(
+        self,
+        *,
+        workspace_id: UUID | str,
+        body: wire.ArtifactSourceNamesRequest,
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiResponse[wire.ArtifactSourceNamesResponse]:
+        return await self._request(
+            "get_artifact_source_names",
+            "POST",
+            f"/v1/workspaces/{segment(workspace_id)}/artifacts/source-names",
+            wire.ArtifactSourceNamesResponse,
+            body=body,
+            headers=headers,
+        )
+
     async def get_geo_exact_feature(
         self,
         *,

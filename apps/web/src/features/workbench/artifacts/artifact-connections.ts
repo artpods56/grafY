@@ -29,7 +29,10 @@ import {
   portHasInstancePlugs,
   workflowNodeIsSupported,
 } from "../authoring/types";
-import { findInputPort } from "../authoring/config-input-ports";
+import {
+  findInputPort,
+  isConfigInputPort,
+} from "../authoring/config-input-ports";
 
 export const ARTIFACT_CARD_OUTPUT_HANDLE = "artifact-card-output";
 
@@ -177,7 +180,17 @@ export function resolveArtifactCardConnection(
   };
 }
 
-/** Draw saved artifact inputs from the cards that still display those exact values. */
+/** Review owns these values and offers its own controls for changing them. */
+function managedInput(operator: string, port: string) {
+  if (operator === "table.apply_decisions") return port === "decisions";
+  return (
+    port === "corrected" &&
+    (operator === "sequence.apply_corrections" ||
+      operator === "value.apply_correction")
+  );
+}
+
+/** Draw each contribution once, routing any remaining references together. */
 export function artifactOriginConnections(
   cards: readonly ArtifactCardNode[],
   feeds: readonly ArtifactCardEdge[],
@@ -190,39 +203,28 @@ export function artifactOriginConnections(
     const target = nodes.find((node) => node.id === origin.to_node);
     const port = findInputPort(target?.data.spec, origin.to_port);
     if (!target || !port) continue;
-    const resolvedOrigin = semantics?.origins.get(origin.id);
-    const remaining = new Set(
-      cardArtifactRefs(origin.value).map((ref) => ref.artifact_id),
-    );
-    for (const card of cards) {
-      if (
-        origin.source_card_ids != null &&
-        !origin.source_card_ids.includes(card.id)
-      )
-        continue;
-      const value = artifactCardConnectionValue(card, feeds, nodes);
-      const refs = cardArtifactRefs(value);
-      if (
-        !value ||
-        value.artifact_type !== origin.value.artifact_type ||
-        value.schema_version !== origin.value.schema_version ||
-        refs.length === 0 ||
-        !refs.every((ref) => remaining.has(ref.artifact_id))
-      )
-        continue;
+    const managed = managedInput(target.data.spec.operator_id, origin.to_port);
+    if (managed && !origin.source_card_ids?.some(Boolean)) continue;
+    const refs = cardArtifactRefs(origin.value);
+    const resolved = semantics?.origins.get(origin.id);
+    const connect = (cardId: string | null, referenceIndexes: number[]) => {
+      const source = cardId ?? `origin:${origin.id}`;
       edges.push({
-        id: `artifact-origin:${origin.id}:${card.id}`,
+        id: `artifact-origin:${origin.id}:${source}`,
         type: ARTIFACT_ORIGIN_EDGE_TYPE,
-        source: card.id,
+        source,
         target: target.id,
         targetPort: origin.to_port,
         targetPlug: origin.to_plug ?? null,
         data: {
           originId: origin.id,
-          collectionMode:
-            resolvedOrigin?.collectionMode ?? origin.collection_mode,
-          allowedCollectionModes: resolvedOrigin
-            ? [...resolvedOrigin.allowedCollectionModes]
+          referenceIndexes,
+          ...(cardId === null
+            ? { direct: referenceIndexes.map((index) => refs[index]!) }
+            : {}),
+          collectionMode: resolved?.collectionMode ?? origin.collection_mode,
+          allowedCollectionModes: resolved
+            ? [...resolved.allowedCollectionModes]
             : originCollectionModes(
                 port,
                 artifactDropPayload(origin.value).shape,
@@ -230,10 +232,44 @@ export function artifactOriginConnections(
               ),
         },
       });
-      if (origin.source_card_ids == null) {
-        for (const ref of refs) remaining.delete(ref.artifact_id);
-        if (remaining.size === 0) break;
-      }
+    };
+    const remaining = new Set(refs.keys());
+    const owners = origin.source_card_ids;
+    for (const card of cards) {
+      if (!remaining.size) break;
+      if (owners && !owners.includes(card.id)) continue;
+      const value = artifactCardConnectionValue(card, feeds, nodes);
+      if (
+        !value ||
+        value.artifact_type !== origin.value.artifact_type ||
+        value.schema_version !== origin.value.schema_version
+      )
+        continue;
+      // Older origins have no ownership array. Match available occurrences
+      // in document order without letting another copy claim the same slot.
+      const ids = new Set(
+        cardArtifactRefs(value).map((ref) => ref.artifact_id),
+      );
+      const indexes = [...remaining].filter(
+        (index) =>
+          (!owners || owners[index] === card.id) &&
+          ids.has(refs[index]!.artifact_id),
+      );
+      if (
+        !indexes.length ||
+        new Set(indexes.map((i) => refs[i]!.artifact_id)).size !== ids.size
+      )
+        continue;
+      connect(card.id, indexes);
+      for (const index of indexes) remaining.delete(index);
+    }
+    if (
+      remaining.size &&
+      !managed &&
+      !isConfigInputPort(port) &&
+      port.kind === "artifact"
+    ) {
+      connect(null, [...remaining]);
     }
   }
   return edges;

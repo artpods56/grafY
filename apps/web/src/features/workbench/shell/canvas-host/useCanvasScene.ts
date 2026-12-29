@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import useSWR from "swr";
+import { getArtifactSourceNames } from "@/lib/api/artifacts";
 
 import {
   libraryFoldersApi,
@@ -339,15 +340,6 @@ export function useCanvasScene({
       graphSemantics,
     ],
   );
-  const artifactOriginCanvasEdges = React.useMemo(
-    () =>
-      baseArtifactOriginEdges.map((edge) => ({
-        ...edge,
-        selected: selectedEdgeIdSet.has(edge.id),
-      })),
-    [baseArtifactOriginEdges, selectedEdgeIdSet],
-  );
-
   const canvasEdges = React.useMemo<WorkflowEdge[]>(
     () =>
       workflowCanvasEdges(
@@ -385,6 +377,24 @@ export function useCanvasScene({
     }
     return items;
   }, [libraryTree]);
+
+  // Staged uploads and authored values can be used without a Library entry.
+  const unlistedIds = React.useMemo(() => {
+    const ids = new Set<string>();
+    for (const edge of baseArtifactOriginEdges) {
+      for (const ref of edge.data.direct ?? []) {
+        if (!libraryItemsByArtifactId.has(ref.artifact_id))
+          ids.add(ref.artifact_id);
+      }
+    }
+    return [...ids].sort();
+  }, [baseArtifactOriginEdges, libraryItemsByArtifactId]);
+  const { data: sourceNamesByArtifactId } = useSWR(
+    libraryTree && unlistedIds.length
+      ? ["artifact-source-names", workspaceId, unlistedIds]
+      : null,
+    () => getArtifactSourceNames(workspaceId, unlistedIds),
+  );
 
   const pdfCardArtifactIds = React.useMemo(
     () =>
@@ -506,6 +516,7 @@ export function useCanvasScene({
       artifactCardNodes: activeCardLayer.nodes,
       artifactOriginEdges: baseArtifactOriginEdges,
       libraryItemsByArtifactId,
+      sourceNamesByArtifactId,
       imageNaturalSizes: cellImageNaturalSizes,
       pdfPageInfos,
       onRetryPdfInfo: retryPdfInfo,
@@ -545,6 +556,7 @@ export function useCanvasScene({
     configSections,
     graphSemantics,
     libraryItemsByArtifactId,
+    sourceNamesByArtifactId,
     localAuthoringEnabled,
     packsSettingsHref,
     nodeInstanceStates,
@@ -562,6 +574,21 @@ export function useCanvasScene({
     updateConfigPatch,
     workspaceId,
   ]);
+
+  const artifactOriginCanvasEdges = React.useMemo(() => {
+    const names = new Map<string, readonly string[]>();
+    for (const card of cellScene?.graph.cards ?? []) {
+      if (card.originSource)
+        names.set(card.originSource.pipeId, card.originSource.names);
+    }
+    return baseArtifactOriginEdges.map((edge) => ({
+      ...edge,
+      data: edge.data.direct
+        ? { ...edge.data, sourceNames: names.get(edge.id) }
+        : edge.data,
+      selected: selectedEdgeIdSet.has(edge.id),
+    }));
+  }, [baseArtifactOriginEdges, cellScene, selectedEdgeIdSet]);
 
   React.useLayoutEffect(() => {
     sceneCache.commit(cellScene);

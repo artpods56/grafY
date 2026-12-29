@@ -26,5 +26,15 @@ class CreateArtifactResponse(ArtifactRef):
     created_at: datetime
 
 
+class ArtifactSourceNamesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    artifact_ids: list[UUID] = Field(min_length=1, max_length=1000)
+
+
+class ArtifactSourceNamesResponse(ApiResponse):
+    names: dict[UUID, str]
+
+
 class WorkbenchErrorResponse(ApiResponse):
     detail: str

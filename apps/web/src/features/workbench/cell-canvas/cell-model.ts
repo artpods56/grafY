@@ -83,7 +83,7 @@ export interface WorldPoint {
 export type PortShape = "one" | "many";
 
 export type CellCardKind =
-  "operator" | "artifact" | "collection" | "annotation" | "graph";
+  "operator" | "artifact" | "collection" | "annotation" | "graph" | "origin";
 
 export interface CellResizeBounds {
   minWidthCells: number;
@@ -144,6 +144,12 @@ export interface CellCardModel {
   title: string;
   subtitle: string;
   kind?: CellCardKind;
+  /** A direct input's label participates in routing but is never an authored card. */
+  originSource?: {
+    targetCardId: string;
+    pipeId: string;
+    names: readonly string[];
+  };
   status?: "idle" | "done" | "working" | "error";
   col: number;
   row: number;

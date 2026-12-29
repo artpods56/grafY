@@ -34,6 +34,7 @@ import { CellAnnotationCard } from "./cards/CellAnnotationCard";
 import { CellNamedGraph } from "./cards/CellNamedGraph";
 import { CellArtifactCard, CellCollectionCard } from "./cards/CellArtifactCard";
 import { CellCardBoundary } from "./cards/CellCardBoundary";
+import { CellOriginSource } from "./cards/CellOriginSource";
 import { CellOperatorCard } from "./cards/CellOperatorCard";
 import { CellStackTuckLayer, type StackTuck } from "./cards/CellStackTuckLayer";
 import { CellSelectionLinkLayer } from "./CellSelectionLinkLayer";
@@ -1415,9 +1416,9 @@ export function CellCanvas({
 
   const selectableCards = React.useMemo(
     () =>
-      mutedCardIds?.size
-        ? foregroundCards.filter(({ id }) => !mutedCardIds.has(id))
-        : foregroundCards,
+      foregroundCards.filter(
+        (card) => !card.originSource && !mutedCardIds?.has(card.id),
+      ),
     [foregroundCards, mutedCardIds],
   );
 
@@ -2101,6 +2102,14 @@ export function CellCanvas({
       commitSelection({ cardIds: [], pipeIds: [id] });
     },
     [commitSelection],
+  );
+
+  const inspectOrigin = React.useCallback(
+    (pipeId: string, anchor: WorldPoint) => {
+      onPipeSelect(pipeId);
+      onSelectEdgeAttachmentRef.current?.(pipeId, anchor);
+    },
+    [onPipeSelect],
   );
 
   const onRemovePipeAttachment = React.useCallback(
@@ -2961,6 +2970,32 @@ export function CellCanvas({
     const surface = surfaceById[card.id];
     const resolvedCard = editable ? card : projectReadOnlyCard(card);
 
+    if (card.originSource) {
+      const { pipeId } = card.originSource;
+      const muted = mutedCardIds?.has(card.id) ?? false;
+      return (
+        <div
+          key={card.id}
+          inert={muted}
+          {...stylex.props(muted ? s.mutedSlot : s.cardSlot)}
+        >
+          <CellOriginSource
+            card={card}
+            visualOffset={visualOffset}
+            material={look.material}
+            corners={look.corners}
+            well={look.well}
+            pipe={look.pipe}
+            cardFill={look.cardFill}
+            connectedPortIds={connectedPortIds}
+            selected={selection.pipeIds.has(pipeId)}
+            passive={passiveInterior}
+            anchor={portAnchorCenter(card, card.ports[0]!, punched)}
+            onInspect={inspectOrigin}
+          />
+        </div>
+      );
+    }
     if (!surface) return null;
 
     const canvasHandlers = focused

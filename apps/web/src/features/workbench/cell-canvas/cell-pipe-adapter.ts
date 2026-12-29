@@ -35,6 +35,13 @@ export interface CellOriginLink {
   targetPortId: string;
   collectionMode: "direct" | "map";
   conversionCount?: number;
+  direct?: {
+    names: readonly string[];
+    typeLabel: string;
+    artifactTypeId: string;
+    schemaVersion: number;
+    sequence: boolean;
+  };
 }
 
 /** How the caller would word a pipe's labels, and whether it can carry at all. */
