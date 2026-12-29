@@ -415,12 +415,13 @@ function nodePorts(
   node: AuthoredGraphNode,
   spec: NodeSpec | undefined,
   connections: ReadonlyMap<string, PlugConnection> | undefined,
-  isCollection: boolean,
+  collectionPlugs: AuthoredGraphNode["input_plugs"] | undefined,
   sources: PlugSources,
   effectiveOutputShapes: ReadonlyMap<string, Port["shape"]> | undefined,
   serviceContracts?: readonly ServiceContract[],
   configPorts: readonly ConfigBandPort[] = [],
 ) {
+  const isCollection = collectionPlugs !== undefined;
   const inputs = spec?.inputs ?? [];
   const configPortByName = new Map(
     configPorts.map((entry) => [entry.port.name, entry]),
@@ -504,7 +505,10 @@ function nodePorts(
     const artifactTypeId = portTypeId(node, port);
     const startRowOffset = nextRow;
     const canAdd = !isSchemaBuilder;
-    const ownPlugs = node.input_plugs.filter((plug) => plug.port === port.name);
+    const ownPlugs =
+      collectionPlugs && port.name === COLLECTION_PORT
+        ? collectionPlugs
+        : node.input_plugs.filter((plug) => plug.port === port.name);
     const labels = new Map<(typeof ownPlugs)[number], string>();
     if (isSchemaBuilder) {
       const fields = readSchemaBuilderFields(node.config?.fields);
@@ -574,7 +578,12 @@ function collectionSurface(
   connections: ReadonlyMap<string, PlugConnection> | undefined,
   specsByNode: ReadonlyMap<string, NodeSpec | undefined>,
   catalog: NodeRegistry["artifact_types"],
-): CollectionCardSurfaceData {
+) {
+  const items = node.input_plugs.filter(
+    (plug) => plug.port === COLLECTION_PORT,
+  );
+  const visiblePlugs: typeof items = [];
+  let spare: (typeof items)[number] | undefined;
   const port = spec?.inputs.find((input) => input.name === COLLECTION_PORT);
   const artifactType = portArtifactType(node, port);
   const artifactTypeId =
@@ -582,10 +591,15 @@ function collectionSurface(
   const typeLabel = collectionTypeLabel(artifactType, catalog);
   const members: CollectionCardSurfaceData["members"][number][] = [];
 
-  for (const plug of node.input_plugs) {
-    if (plug.port !== COLLECTION_PORT) continue;
+  // Index before skipping gaps. Handles follow the compact rows, while a
+  // move targets the neighbouring member's original slot on the items port.
+  for (const [portIndex, plug] of items.entries()) {
     const connection = connections?.get(targetPortId(plug.port, plug.id));
-    if (!connection) continue;
+    if (!connection) {
+      spare ??= plug;
+      continue;
+    }
+    visiblePlugs.push(plug);
     if ("value" in connection) {
       const value = connection.value;
       const originType = collectionTypeLabel(
@@ -594,6 +608,7 @@ function collectionSurface(
       );
       members.push({
         id: plug.id,
+        portIndex,
         label: originType,
         artifactTypeId: value.artifact_type,
         typeLabel: originType,
@@ -605,25 +620,23 @@ function collectionSurface(
       );
       members.push({
         id: plug.id,
+        portIndex,
         label: `${sourceSpec?.title || "Output"} → ${sourcePort?.title || connection.from_port}`,
         artifactTypeId,
         typeLabel,
       });
     }
   }
-  const sparePlug = node.input_plugs.find(
-    (plug) =>
-      plug.port === COLLECTION_PORT &&
-      !connections?.has(targetPortId(plug.port, plug.id)),
-  );
-  return {
+  if (spare) visiblePlugs.push(spare);
+  const surface: CollectionCardSurfaceData = {
     kind: "collection",
     artifactTypeId,
     typeLabel,
     members,
     showSparePlug: true,
-    sparePlugId: sparePlug?.id ?? null,
+    sparePlugId: spare?.id ?? null,
   };
+  return { surface, visiblePlugs };
 }
 
 /** A setting drawn as a port-band row: wired, or promoted by a person. */
@@ -842,11 +855,21 @@ export function buildOperatorCardsAndSurfaces(
             configSections,
           )
         : undefined;
+    const collection = isCollection
+      ? collectionSurface(
+          node,
+          spec,
+          nodeConnections,
+          specsByNode,
+          registry.artifact_types,
+        )
+      : null;
+
     const built = nodePorts(
       node,
       spec,
       nodeConnections,
-      isCollection,
+      collection?.visiblePlugs,
       plugSources,
       isCollection ? undefined : nodeSemantics?.effectiveOutputShapes,
       registry.service_contracts,
@@ -917,16 +940,6 @@ export function buildOperatorCardsAndSurfaces(
             options?.engineSettingsHref,
           )
         : undefined;
-    const collection = isCollection
-      ? collectionSurface(
-          node,
-          spec,
-          nodeConnections,
-          specsByNode,
-          registry.artifact_types,
-        )
-      : null;
-
     const connectedInputPorts =
       spec && !isCollection
         ? connectedInputPortsForDocumentNode({
@@ -1044,7 +1057,8 @@ export function buildOperatorCardsAndSurfaces(
           : 0;
     const bandCells = collection
       ? collectionHeightCells(
-          collection.members.length + (collection.showSparePlug ? 1 : 0),
+          collection.surface.members.length +
+            (collection.surface.showSparePlug ? 1 : 0),
         )
       : nextRow + areaCells + configCells + tailCells;
     const minHeightCells = collection
@@ -1099,7 +1113,7 @@ export function buildOperatorCardsAndSurfaces(
         : undefined;
     surfaces.set(
       node.id,
-      collection ?? {
+      collection?.surface ?? {
         kind: "operator",
         operatorId: node.operator_id,
         ...(python ? { python } : {}),

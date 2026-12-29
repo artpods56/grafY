@@ -1673,6 +1673,7 @@ const COLLECTION_SURFACE: CollectionCardSurfaceData = {
   members: [
     {
       id: "m1",
+      portIndex: 0,
       label: "north.png",
       artifactTypeId: "image.raster",
       typeLabel: "Raster image",
@@ -1680,12 +1681,14 @@ const COLLECTION_SURFACE: CollectionCardSurfaceData = {
     },
     {
       id: "m2",
+      portIndex: 1,
       label: "south.png",
       artifactTypeId: "image.raster",
       typeLabel: "Raster image",
     },
     {
       id: "m3",
+      portIndex: 2,
       label: "east.png",
       artifactTypeId: "image.raster",
       typeLabel: "Raster image",
@@ -1914,7 +1917,9 @@ describe("CellCollectionCard", () => {
         ),
       );
       expect(html).toContain(member.label);
-      expect(html).toContain(`aria-label="Remove ${member.label}"`);
+      expect(html).toContain(
+        `aria-label="Remove ${member.label} #${index + 1}"`,
+      );
     });
     for (const port of COLLECTION_CARD.ports) expectPortPinned(html, port, 10);
     expect(html).toMatch(

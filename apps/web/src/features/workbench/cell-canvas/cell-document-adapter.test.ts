@@ -572,12 +572,14 @@ describe("cell document adapter", () => {
       members: [
         {
           id: "library",
+          portIndex: 0,
           label: "scalar.text@2",
           artifactTypeId: "scalar.text",
           typeLabel: "scalar.text@2",
         },
         {
           id: "wired",
+          portIndex: 1,
           label: "Source v2 → Result",
           artifactTypeId: "scalar.text",
           typeLabel: "scalar.text@2",
@@ -756,6 +758,53 @@ describe("cell document adapter", () => {
       appendix: { heightCells: 4 },
     });
   });
+
+  it.each([
+    { ids: ["library", "gap", "wired", "tail"], indices: [0, 2], spare: "gap" },
+    {
+      ids: ["first", "library", "gap", "gap2", "wired", "tail"],
+      indices: [1, 4],
+      spare: "first",
+    },
+    {
+      ids: ["library", "wired", "first", "tail"],
+      indices: [0, 1],
+      spare: "first",
+    },
+    { ids: ["library", "wired"], indices: [0, 1], spare: null },
+  ])(
+    "aligns collection handles with filled rows and one final drop slot for $ids",
+    ({ ids, indices, spare }) => {
+      const input_plugs = ids.map((id) => ({ id, port: "items" }));
+      input_plugs.splice(1, 0, { id: "other", port: "unrelated" });
+      const document = {
+        ...authoredGraphDocument(savedDocument()),
+        nodes: [source, { ...collection, input_plugs }],
+      };
+
+      const { graph, surfaceById } = cellGraphFromAuthoredDocument(
+        document,
+        registry,
+      );
+
+      const surface = surfaceById.collection;
+      assert(surface?.kind === "collection");
+      expect(
+        surface.members.map(({ id, portIndex }) => [id, portIndex]),
+      ).toEqual([
+        ["library", indices[0]],
+        ["wired", indices[1]],
+      ]);
+      expect(surface.sparePlugId).toBe(spare);
+      expect(surface.showSparePlug).toBe(true);
+      const card = graph.cards.find(({ id }) => id === "collection");
+      expect(
+        card?.ports
+          .filter((port) => port.direction === "input")
+          .map((port) => [port.plug?.id, port.rowOffset]),
+      ).toEqual([["library", 2], ["wired", 3], ...(spare ? [[spare, 4]] : [])]);
+    },
+  );
 
   it("hydrates an unavailable collection by its canonical operator id", () => {
     const document = authoredGraphDocument(savedDocument());
