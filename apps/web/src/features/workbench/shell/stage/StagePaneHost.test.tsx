@@ -2650,6 +2650,217 @@ describe("StagePaneProvider context split", () => {
   });
 });
 
+describe("Stage TIFF region cards", () => {
+  const regions = {
+    artifact_id: "detected-regions",
+    artifact_type: "ocr.tiff_text_regions",
+    schema_version: 1,
+  };
+  const payload = {
+    source: { ...fileRef, artifact_type: "file.tiff" },
+    window: { page: 0, col: 0, row: 0, width: 800, height: 600 },
+    regions: [
+      {
+        polygon: [
+          [10, 10],
+          [50, 10],
+          [50, 30],
+        ],
+        text: null,
+        score: 0.81,
+      },
+      {
+        polygon: [
+          [70, 10],
+          [90, 10],
+          [90, 30],
+        ],
+        text: null,
+        score: 0.94,
+      },
+    ],
+  };
+  const spec = {
+    key: { id: regions.artifact_type, schema_version: 1 },
+    title: "TIFF text regions",
+    preview_kind: "tiff-text",
+    authorable: true,
+    bundle: { format: "inline-json", version: 1 },
+    payload_schema: {},
+    field_projections: [],
+  } as const;
+  const card = {
+    ...cardNode,
+    data: { ...cardNode.data, artifactRef: regions },
+  };
+  const saved = { ...regions, artifact_id: "corrected", content_hash: "hash" };
+  const create = vi.fn();
+
+  beforeEach(() => {
+    create.mockReset().mockResolvedValue(saved);
+    vi.spyOn(artifacts, "createArtifact").mockImplementation(create);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json(payload),
+    );
+    // Stand in for the tile viewer and its pointer gestures. The pane, edit
+    // session, controls and save path are real.
+    vi.spyOn(windowRenderer, "TiffArtifactView").mockImplementation(
+      ({ regionEditor }) => {
+        if (!regionEditor?.canEdit) return <span>Read-only scan</span>;
+        if (!regionEditor.active)
+          return (
+            <button onClick={regionEditor.onStartEdit}>Edit regions</button>
+          );
+        return (
+          <>
+            <button
+              onClick={() =>
+                regionEditor.dispatch({ type: "delete_region", index: 0 })
+              }
+            >
+              Remove outline
+            </button>
+            {regionEditor.renderControls?.({ shortcutsActive: true })}
+          </>
+        );
+      },
+    );
+  });
+
+  async function openCard(overrides: Partial<StagePaneData> = {}) {
+    const pane = renderHost(
+      cardOption.source,
+      data({
+        projectId: "project",
+        cards: [card],
+        artifactTypes: [spec],
+        onReplaceCardArtifact: vi.fn(() => ({ ok: true as const })),
+        ...overrides,
+      }),
+      [cardOption],
+    );
+    await settle(() =>
+      /Edit regions|Read-only scan/.test(pane.textContent ?? ""),
+    );
+    return pane;
+  }
+
+  it("saves a derived version on the same card with the original baseline and canvas", async () => {
+    const replace = vi.fn(() => ({ ok: true as const }));
+    const adopt = vi.fn();
+    const pane = await openCard({
+      onReplaceCardArtifact: replace,
+      onAdoptPaneArtifact: adopt,
+    });
+    await click(pane, "Edit regions");
+    await click(pane, "Remove outline");
+
+    await click(pane, "Save");
+
+    expect(create).toHaveBeenCalledExactlyOnceWith("workspace", {
+      artifact_type: regions.artifact_type,
+      schema_version: 1,
+      derived_from_artifact_id: regions.artifact_id,
+      payload: { ...payload, regions: [payload.regions[1]] },
+    });
+    expect(replace).toHaveBeenCalledExactlyOnceWith(card.id, saved, {
+      expectedArtifactId: regions.artifact_id,
+      expectedCanvasKey: "workspace\0project",
+    });
+    expect(adopt).not.toHaveBeenCalled();
+    expect(pane.textContent).toContain("Edit regions");
+  });
+
+  it("discards a changed outline without creating a version", async () => {
+    const pane = await openCard();
+    await click(pane, "Edit regions");
+    await click(pane, "Remove outline");
+
+    await click(pane, "Cancel");
+    await click(pane, "Discard");
+
+    expect(create).not.toHaveBeenCalled();
+    expect(pane.textContent).toContain("Edit regions");
+  });
+
+  it.each([
+    ["conflict", "Your edits were not applied"],
+    ["forbidden", "You can no longer edit this card"],
+  ] as const)(
+    "keeps the draft when replacement fails with %s",
+    async (reason, message) => {
+      const pane = await openCard({
+        onReplaceCardArtifact: () => ({ ok: false, reason }),
+      });
+      await click(pane, "Edit regions");
+      await click(pane, "Remove outline");
+
+      await click(pane, "Save");
+
+      expect(pane.textContent).toContain(message);
+      expect(buttonNamed(pane, "Save").disabled).toBe(false);
+    },
+  );
+
+  it("keeps live regions on a following card read-only", async () => {
+    const run: RunNodeResult = {
+      node_id: step.id,
+      status: "succeeded",
+      error: null,
+      outputs: [
+        { port: "regions", kind: "single", artifacts: [], value: regions },
+      ],
+      result_fingerprint: "fp",
+      created_at: null,
+    };
+
+    const pane = await openCard({
+      cards: [{ ...card, data: { ...card.data, artifactRef: null } }],
+      cardEdges: [
+        {
+          id: "feed",
+          source: step.id,
+          target: card.id,
+          targetHandle: CARD_INPUT_HANDLE_ID,
+          data: { sourcePortName: "regions" },
+        },
+      ],
+      nodes: [{ ...step, data: { ...step.data, run } }],
+    });
+
+    expect(pane.textContent).toContain("Read-only scan");
+  });
+
+  it.each([
+    ["read-only project", { canEdit: false }],
+    [
+      "non-authorable type",
+      { artifactTypes: [{ ...spec, authorable: false }] },
+    ],
+    ["no card writer", { onReplaceCardArtifact: undefined }],
+    [
+      "one-item sequence",
+      {
+        cards: [
+          {
+            ...card,
+            data: {
+              ...card.data,
+              artifactRef: artifactCardValue([regions], null, {
+                asSequence: true,
+              }),
+            },
+          },
+        ],
+      },
+    ],
+  ] as const)("shows only the scan for a %s", async (_, overrides) => {
+    const pane = await openCard(overrides);
+
+    expect(pane.textContent).toContain("Read-only scan");
+  });
+});
+
 describe("Stage TIFF area actions", () => {
   const scan = { ...fileRef, artifact_type: "file.tiff" };
   const area = {

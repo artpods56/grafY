@@ -94,6 +94,25 @@ export interface PaneViewportBarModel {
   trailing?: React.ReactNode;
 }
 
+/** The pane owns placement and button order. The editor owns the draft. */
+export type PaneEditorActions =
+  | {
+      kind: "start";
+      label: string;
+      disabled?: boolean;
+      onEdit: () => void;
+    }
+  | {
+      kind: "editing";
+      saving: boolean;
+      canSave: boolean;
+      onSave: () => void;
+      onCancel: () => void;
+      /** An always-open editor discards changes but stays open. */
+      discardOnly?: boolean;
+      dirty: boolean;
+    };
+
 /**
  * What a presentation publishes into its `PaneShell`. Every slot is optional, and
  * an absent slot draws no wrapper at all.
@@ -101,6 +120,8 @@ export interface PaneViewportBarModel {
 export interface PaneChromeSlots {
   /** Controls in the header, between the title and the pane's own actions. */
   headerTools?: React.ReactNode;
+  /** After reading and live tools, immediately before the pane actions. */
+  editorActions?: PaneEditorActions;
   /** Rare actions, listed first in the header's `⋯` menu above Split and Close. */
   menuItems?: readonly PaneMenuItem[];
   /** A strip under the header: a notice, a reading bar, a mode hint. */

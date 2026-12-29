@@ -25,6 +25,7 @@ function buttonTag(html: string, label: string): string {
 
 const fullSlots: PaneChromeSlots = {
   headerTools: <button type="button">Layers</button>,
+  editorActions: { kind: "start", label: "Edit regions", onEdit: noop },
   subHeader: <span>Eraser armed</span>,
   toolRail: [
     {
@@ -122,6 +123,8 @@ describe("PaneShell", () => {
     });
     expect(html).toContain('data-pane-slot="header-tools"');
     expect(html).toContain("Layers");
+    expect(html).toContain('data-pane-slot="editor-actions"');
+    expect(html).toContain("Edit regions");
     expect(html).toContain('data-pane-slot="sub-header"');
     expect(html).toContain("Eraser armed");
 
@@ -149,6 +152,7 @@ describe("PaneShell", () => {
   it("draws no wrapper for a slot that is absent", () => {
     const html = render();
     expect(html).not.toContain('data-pane-slot="header-tools"');
+    expect(html).not.toContain('data-pane-slot="editor-actions"');
     expect(html).not.toContain('data-pane-slot="sub-header"');
     expect(html).not.toContain('data-pane-slot="tool-rail"');
     expect(html).not.toContain('data-pane-slot="inspector"');
@@ -285,6 +289,35 @@ describe("PaneShell sub-header fold", () => {
     subHeader: <Strip />,
     subHeaderFoldWidth: 1200,
   };
+
+  it("keeps the editor action after live tools even when the editor mounts first", () => {
+    const edit = vi.fn();
+    const container = mountPane(
+      900,
+      <>
+        <Publisher
+          slots={{
+            editorActions: {
+              kind: "start",
+              label: "Edit regions",
+              onEdit: edit,
+            },
+          }}
+        />
+        <Publisher slots={{ headerTools: <button>Detect text</button> }} />
+      </>,
+    );
+
+    const buttons =
+      container.querySelectorAll<HTMLButtonElement>("header button");
+    React.act(() => buttons[1]?.click());
+
+    expect([...buttons].map((button) => button.textContent)).toEqual([
+      "Detect text",
+      "Edit regions",
+    ]);
+    expect(edit).toHaveBeenCalledOnce();
+  });
 
   it("draws the strip in the header once the pane is wide enough", () => {
     const container = mountPane(1400, <Publisher slots={foldable} />);

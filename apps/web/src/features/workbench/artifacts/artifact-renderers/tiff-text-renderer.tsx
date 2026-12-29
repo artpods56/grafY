@@ -37,7 +37,10 @@ import type {
   PaneSelection,
   PaneToolResultPreview,
 } from "../presentation/selection-tools";
-import type { PaneLiveToolHost } from "../presentation/types";
+import type {
+  ArtifactPaneRendererProps,
+  PaneLiveToolHost,
+} from "../presentation/types";
 import { useTiffLiveToolOutput } from "../presentation/tiff-live-tools";
 import { useLiveNodeTool } from "../presentation/useLiveNodeTool";
 import type { ResultOrigin } from "../recognition-history";
@@ -191,8 +194,10 @@ export function TiffTextArtifact({
   artifactRef,
   editing = false,
   canEdit = false,
+  active = true,
   onEditingChange,
   onSaveArtifact,
+  onReplaceArtifact,
   EditControls = TiffRegionsEditControls,
   placeholder,
   viewportProps,
@@ -215,8 +220,10 @@ export function TiffTextArtifact({
   artifactRef?: ArtifactRef;
   editing?: boolean;
   canEdit?: boolean;
+  active?: boolean;
   onEditingChange?: (editing: boolean) => void;
   onSaveArtifact?: (nextRef: ArtifactRef) => void;
+  onReplaceArtifact?: ArtifactPaneRendererProps["onReplaceArtifact"];
   EditControls?: React.ComponentType<TiffRegionsEditControlsProps>;
   /** Shown while there is no result and no scan to keep open. */
   placeholder?: React.ReactNode;
@@ -246,8 +253,28 @@ export function TiffTextArtifact({
         derived_from_artifact_id: effect.artifact.artifact_id,
       }).then(
         (created) => {
+          const nextRef = createdArtifactToRef(created);
+          if (onReplaceArtifact) {
+            const result = onReplaceArtifact(
+              nextRef,
+              effect.artifact.artifact_id,
+            );
+            if (!result.ok) {
+              send({
+                type: "save_failed",
+                effect,
+                message:
+                  result.reason === "forbidden"
+                    ? "You can no longer edit this card."
+                    : "The card changed or was removed. Your edits were not applied.",
+              });
+              return;
+            }
+            onEditingChange?.(false);
+          } else {
+            onSaveArtifact?.(nextRef);
+          }
           send({ type: "saved", effect });
-          onSaveArtifact?.(createdArtifactToRef(created));
         },
         (failure: unknown) =>
           send({
@@ -394,7 +421,10 @@ export function TiffTextArtifact({
     activeSession?.kind === "editing" ? activeSession.error : null;
   const regionEditor: TiffRegionEditorSession | undefined = useMemo(
     () =>
-      canEdit && artifactRef && onEditingChange && onSaveArtifact
+      canEdit &&
+      artifactRef &&
+      onEditingChange &&
+      (onSaveArtifact || onReplaceArtifact)
         ? {
             active: state !== null,
             canEdit: Boolean(current),
@@ -406,7 +436,7 @@ export function TiffTextArtifact({
                 <EditControls
                   state={state}
                   dispatch={dispatchEdit}
-                  shortcutsActive={shortcutsActive}
+                  shortcutsActive={active && shortcutsActive}
                   saving={activeSession?.kind === "saving"}
                   error={sessionError}
                   onSave={() =>
@@ -422,6 +452,7 @@ export function TiffTextArtifact({
           }
         : undefined,
     [
+      active,
       activeSession?.kind,
       sessionError,
       artifactRef,
@@ -432,6 +463,7 @@ export function TiffTextArtifact({
       EditControls,
       onEditingChange,
       onSaveArtifact,
+      onReplaceArtifact,
       state,
       workspaceId,
     ],

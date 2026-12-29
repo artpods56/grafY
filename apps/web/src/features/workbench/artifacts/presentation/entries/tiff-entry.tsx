@@ -43,11 +43,10 @@ const s = stylex.create({
   },
 });
 
-function isTiffText(props: ArtifactPaneRendererProps): boolean {
-  if (props.previewKind === "tiff-text") return true;
+function isTiffText(artifact: ArtifactRef): boolean {
   return (
-    props.artifact.artifact_type === "ocr.tiff_text_regions" ||
-    props.artifact.artifact_type === "ocr.tiff_recognized_text"
+    artifact.artifact_type === "ocr.tiff_text_regions" ||
+    artifact.artifact_type === "ocr.tiff_recognized_text"
   );
 }
 
@@ -392,7 +391,7 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
         )}
       </span>
     );
-  if (isTiffText(props)) {
+  if (props.previewKind === "tiff-text" || isTiffText(props.artifact)) {
     return (
       <div {...stylex.props(s.fill)}>
         <TiffTextArtifact
@@ -406,10 +405,17 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
           recognized={
             props.artifact.artifact_type === "ocr.tiff_recognized_text"
           }
-          canEdit={props.canEdit}
+          canEdit={
+            canAuthor &&
+            !origin &&
+            props.artifact.schema_version === 1 &&
+            isTiffText(props.artifact)
+          }
           editing={props.editing}
+          active={props.active}
           onEditingChange={props.onEditingChange}
           onSaveArtifact={props.onSaveArtifact}
+          onReplaceArtifact={props.onReplaceArtifact}
           liveTools={props.liveTools}
         />
       </div>

@@ -93,9 +93,13 @@ This version has breaking changes — APIs, conventions, and file structure may 
   closing a sibling, maximizing, or switching desktop and compact must leave
   the pane mounted: MapLibre and OpenSeadragon keep their zoom and scroll.
   A grid nested per split remounts them.
-- Inside `PaneShell`, a viewer publishes chrome with `usePaneChrome`
-  (`artifacts/presentation/pane-chrome-context.tsx`) into `headerTools`,
-  `subHeader`, `toolRail`, `inspector`, and `viewportBar`. A `subHeader` with
+- Inside `PaneShell`, publish controls through `usePaneChrome`
+  (`artifacts/presentation/pane-chrome-context.tsx`). Use `editorActions`
+  for Edit, Save and Cancel or Discard. The shell draws them at the top
+  right, after `headerTools` and before the pane menu. Put interaction tools
+  in the left `toolRail`, selection context and notices in `subHeader`,
+  detailed properties in the right `inspector`, and navigation, zoom and
+  status in the bottom `viewportBar`. A `subHeader` with
   a `subHeaderFoldWidth` moves up into the header in a pane that wide (ADR
   0030); moving there remounts the strip. On a canvas card
   there is no pane, so `usePaneChrome` returns `false` and the viewer keeps

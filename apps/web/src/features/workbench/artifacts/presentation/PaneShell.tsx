@@ -2,12 +2,13 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { GripVertical } from "lucide-react";
+import { GripVertical, Pencil } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-import type { PaneChromeSlots } from "./chrome-types";
+import type { PaneChromeSlots, PaneEditorActions } from "./chrome-types";
 import {
   PaneChromeProvider,
   PaneSubHeaderPlacementContext,
@@ -107,6 +108,20 @@ export const s = stylex.create({
     minWidth: 0,
     overflow: "hidden",
     whiteSpace: "nowrap",
+  },
+  editorHead: { containerName: "pane-editor" },
+  // Give the title the space left after tools. In narrow splits the viewer
+  // tools can scroll, while editing and window controls stay reachable.
+  editorLeading: { flex: "1 1 0%" },
+  editorTools: {
+    flexShrink: 1,
+    minWidth: 0,
+    height: "100%",
+    overflowX: "auto",
+    scrollbarWidth: "none",
+  },
+  editorDecoration: {
+    display: { default: "block", "@container (max-width: 339px)": "none" },
   },
   meta: {
     minWidth: 0,
@@ -234,6 +249,49 @@ function isolateChromeKeys(event: React.KeyboardEvent<HTMLElement>) {
   }
 }
 
+function EditorActions({ actions }: { actions: PaneEditorActions }) {
+  if (actions.kind === "start") {
+    return (
+      <Button
+        size="xs"
+        variant="secondary"
+        aria-label={actions.label}
+        disabled={actions.disabled}
+        onClick={actions.onEdit}
+      >
+        <Pencil
+          size={13}
+          aria-hidden="true"
+          {...stylex.props(s.editorDecoration)}
+        />
+        {actions.label}
+      </Button>
+    );
+  }
+  return (
+    <>
+      <Button
+        size="xs"
+        variant={actions.dirty ? "primary" : "secondary"}
+        disabled={!actions.canSave || actions.saving}
+        onClick={actions.onSave}
+      >
+        {actions.saving ? t("stage.editor.saving") : t("stage.editor.save")}
+      </Button>
+      <Button
+        size="xs"
+        variant="ghost"
+        disabled={actions.saving || (actions.discardOnly && !actions.dirty)}
+        onClick={actions.onCancel}
+      >
+        {actions.discardOnly
+          ? t("stage.editor.discard")
+          : t("stage.editor.cancel")}
+      </Button>
+    </>
+  );
+}
+
 export interface PaneShellProps {
   /** The title cluster: an icon, the artifact's name, a picker. */
   headerLeading: React.ReactNode;
@@ -326,6 +384,7 @@ export function PaneShell({
 
   const {
     headerTools,
+    editorActions,
     menuItems,
     subHeader,
     subHeaderFoldWidth,
@@ -357,7 +416,7 @@ export function PaneShell({
         {windowActions}
       </>
     ) : null;
-  const hasTools = headerTools != null;
+  const hasTools = headerTools != null || editorActions != null;
   const hasActions = actions != null;
 
   return (
@@ -377,11 +436,18 @@ export function PaneShell({
         onPointerDown={onHeaderDragStart}
         {...stylex.props(
           s.head,
+          editorActions && s.editorHead,
           active && s.headActive,
           onHeaderDragStart !== undefined && s.headDraggable,
         )}
       >
-        <div {...stylex.props(s.leading, folded && s.leadingFolded)}>
+        <div
+          {...stylex.props(
+            s.leading,
+            editorActions && s.editorLeading,
+            folded && s.leadingFolded,
+          )}
+        >
           {onHeaderDragStart ? (
             <span
               data-pane-drag-handle=""
@@ -407,13 +473,24 @@ export function PaneShell({
         {folded && (hasTools || hasActions) ? (
           <span aria-hidden="true" {...stylex.props(s.rule)} />
         ) : null}
-        {hasTools ? (
-          <div data-pane-slot="header-tools" {...stylex.props(s.tools)}>
+        {headerTools != null ? (
+          <div
+            data-pane-slot="header-tools"
+            {...stylex.props(s.tools, editorActions && s.editorTools)}
+          >
             {headerTools}
           </div>
         ) : null}
+        {editorActions ? (
+          <div data-pane-slot="editor-actions" {...stylex.props(s.actions)}>
+            <EditorActions actions={editorActions} />
+          </div>
+        ) : null}
         {hasTools && hasActions ? (
-          <span aria-hidden="true" {...stylex.props(s.rule)} />
+          <span
+            aria-hidden="true"
+            {...stylex.props(s.rule, editorActions && s.editorDecoration)}
+          />
         ) : null}
         {hasActions ? (
           <div {...stylex.props(s.actions, !hasTools && s.actionsAlone)}>

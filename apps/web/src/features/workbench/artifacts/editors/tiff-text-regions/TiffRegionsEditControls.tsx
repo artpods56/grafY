@@ -1,12 +1,12 @@
 "use client";
 
 /**
- * The floating chrome of the on-scan TIFF text-regions editor.
+ * The controls of the on-scan TIFF text-regions editor.
  *
  * A map scan carries 1,500+ regions, so there is no list of them here and there
- * never will be: a person works on the scan itself, and these two overlays carry
- * only what belongs to the region under the pointer. The rail on the right is the
- * tool box — the shape tools, the eraser, and the bulk actions a selection earns.
+ * never will be. A person works directly on the scan. The Stage draws the tools
+ * in its left rail and the save actions in its header. A canvas card keeps the
+ * floating controls on the right.
  * The bar along the top is the reading of the one region in hand, or the merge and
  * delete that a handful of shift-picked regions are given together, plus the
  * messages that must not be missed: a failed save, an about-to-be-thrown-away
@@ -520,26 +520,14 @@ export function TiffRegionsEditControls({
     selected !== null;
   const paneSlots = React.useMemo((): PaneChromeSlots => {
     return {
-      headerTools: (
-        <>
-          <Button
-            size="xs"
-            variant={state.isDirty ? "primary" : "secondary"}
-            disabled={!state.isDirty || saving}
-            onClick={save}
-          >
-            {saving ? "Saving…" : "Save"}
-          </Button>
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={saving}
-            onClick={requestClose}
-          >
-            Cancel
-          </Button>
-        </>
-      ),
+      editorActions: {
+        kind: "editing",
+        dirty: state.isDirty,
+        canSave: state.isDirty,
+        saving,
+        onSave: save,
+        onCancel: requestClose,
+      },
       subHeader: showStrip ? (
         <div
           className="nodrag nopan"

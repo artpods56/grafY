@@ -1852,10 +1852,18 @@ it.each([
         open.handlers.get("tile-loaded")?.();
       });
       expect(control("Scan source")).not.toBeNull();
+      if (surface === "Stage") {
+        expect(control(edit)?.textContent).toBe("Edit regions");
+        expect(control(edit)?.closest("header")).not.toBeNull();
+      }
 
       await act(async () => control(edit)!.click());
 
       expect(control(active)).not.toBeNull();
+      if (surface === "Stage") {
+        expect(control("Save")?.closest("header")).not.toBeNull();
+        expect(control("Cancel")?.closest("header")).not.toBeNull();
+      }
       expect(control("Scan source")).toBeNull();
       expect(control("Layer details")).toBeNull();
 

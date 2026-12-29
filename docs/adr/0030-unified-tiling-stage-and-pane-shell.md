@@ -43,14 +43,22 @@ a scan beside its regions and a table.
 
 2. **One chrome for a pane.** `PaneShell` is four rows: a 36px header, an
    optional sub-header, the workspace, and an optional viewport bar. The
-   body publishes five slots through `usePaneChrome`
-   (`pane-chrome-context.tsx`): `headerTools`, `subHeader`, `toolRail`,
-   `inspector`, and `viewportBar`. An absent slot draws nothing. On a canvas
+   body publishes slots through `usePaneChrome`
+   (`pane-chrome-context.tsx`). An absent slot draws nothing. On a canvas
    artifact card there is no `PaneShell`, `usePaneChrome` returns `false`,
    and the viewer keeps the controls on the card. Several publishers in one
    pane merge by slot. A field in the chrome stops key propagation, and
    Backspace or Delete on a chrome control does not reach the workbench's
    window listener.
+
+   Every artifact editor publishes `editorActions`. The shell puts a
+   labeled Edit action at the top right, after the viewer and live tools
+   (`headerTools`) and before the pane menu. Save and Cancel take its place
+   while editing. An always-open editor uses Discard changes to reset its
+   draft. This order holds regardless of which publisher mounts first.
+   Interaction tools and undo/redo live in the left `toolRail`. Selection
+   context and notices go in `subHeader`, detailed properties in the right
+   `inspector`, and navigation, zoom and status in the bottom `viewportBar`.
 
    A sub-header may name a `subHeaderFoldWidth`. From that pane width the
    strip moves up into the header after the title, and row 2 is gone; the

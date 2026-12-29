@@ -66,6 +66,12 @@ const s = stylex.create({
   triggerWrap: {
     display: "inline-flex",
   },
+  triggerLabel: {
+    display: {
+      default: "inline",
+      "@container pane-editor (max-width: 339px)": "none",
+    },
+  },
   triggerIcon: {
     flexShrink: 0,
     opacity: 0.75,
@@ -178,12 +184,13 @@ export function LiveToolRunnerMenu({
         <Button
           size="xs"
           variant="secondary"
+          aria-label={onlyTool.title}
           disabled={!canStartRun || !!onlyTool.disabledReason}
           data-live-tool-node={onlyTool.nodeId ?? onlyTool.toolKey}
           onClick={() => onRunTool(onlyTool)}
         >
           <Play size={12} aria-hidden="true" {...stylex.props(s.triggerIcon)} />
-          {onlyTool.title}
+          <span {...stylex.props(s.triggerLabel)}>{onlyTool.title}</span>
         </Button>
       </span>
     );
@@ -198,13 +205,14 @@ export function LiveToolRunnerMenu({
     >
       <Menu>
         <MenuTrigger
+          aria-label={triggerLabel}
           disabled={!canStartRun}
           render={
             <Button size="xs" variant="secondary" disabled={!canStartRun} />
           }
         >
           <Play size={12} aria-hidden="true" {...stylex.props(s.triggerIcon)} />
-          {triggerLabel}
+          <span {...stylex.props(s.triggerLabel)}>{triggerLabel}</span>
           <ChevronDown
             size={12}
             aria-hidden="true"

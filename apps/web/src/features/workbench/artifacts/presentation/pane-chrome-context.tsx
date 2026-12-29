@@ -18,7 +18,7 @@ export interface PaneChromeHost {
 /**
  * Fold every mounted publisher into one publication. One publisher keeps its
  * object. Several combine header and sub-header nodes, concatenate tool
- * groups and menu items, and let the later inspector or viewport bar win.
+ * groups and menu items, and keep one editor, inspector and viewport bar.
  */
 function mergePaneChromeParts(
   parts: readonly PaneChromeSlots[],
@@ -48,13 +48,16 @@ function mergePaneChromeParts(
   }
   const toolRail = present.flatMap((part) => part.toolRail ?? []);
   const menuItems = present.flatMap((part) => part.menuItems ?? []);
+  let editorActions: PaneChromeSlots["editorActions"];
   let inspector: PaneChromeSlots["inspector"];
   let viewportBar: PaneChromeSlots["viewportBar"];
   for (const part of present) {
+    if (part.editorActions != null) editorActions = part.editorActions;
     if (part.inspector != null) inspector = part.inspector;
     if (part.viewportBar != null) viewportBar = part.viewportBar;
   }
   return {
+    editorActions,
     headerTools:
       headerTools.length === 0
         ? undefined
@@ -164,6 +167,7 @@ export function usePaneSubHeaderPlacement(): PaneSubHeaderPlacement {
 
 const SLOT_KEYS = [
   "headerTools",
+  "editorActions",
   "menuItems",
   "subHeader",
   "subHeaderFoldWidth",
