@@ -613,10 +613,11 @@ describe("the reading popup", () => {
     expect(textOf(blank.container)).not.toContain("%");
   });
 
-  it("reports the score a detector wrote when no recognizer confidence came with it", () => {
-    const { container } = mount({
-      state: state({
-        payload: payload([
+  it.each(["card", "pane"] as const)(
+    "keeps a MapText outline selectable without opening a text popup in a %s",
+    (surface) => {
+      const outlines = createTiffTextRegionsEditorState(
+        payload([
           {
             polygon: BOX,
             reading: null,
@@ -625,10 +626,51 @@ describe("the reading popup", () => {
             readingExtra: {},
           },
         ]),
+      );
+      const { container, rerender } = mount({ state: outlines }, surface);
+
+      const selected = tiffTextRegionsEditorReducer(outlines, {
+        type: "select_region",
+        index: 0,
+      });
+      rerender({ state: selected });
+
+      expect(button(container, "Delete selected region").disabled).toBe(false);
+      expect(
+        container.querySelector('[aria-label="Edit region text"]'),
+      ).toBeNull();
+      expect(container.querySelector("input")).toBeNull();
+    },
+  );
+
+  it("keeps a blank OCR reading editable and shows the detector score", () => {
+    const { container } = mount({
+      state: state({
+        payload: payload([region(null, BOX, { score: 0.5 })]),
         selection: { region: 0, vertex: null },
       }),
     });
+    expect(text(container, "Region OCR text").value).toBe("");
     expect(textOf(container)).toContain("50%");
+  });
+
+  it("allows correcting OCR applied to a detection without changing its artifact type", () => {
+    const outlines = createTiffTextRegionsEditorState(
+      payload([{ ...region(null), readingField: "text" }]),
+    );
+    const selected = tiffTextRegionsEditorReducer(outlines, {
+      type: "select_region",
+      index: 0,
+    });
+    const { container, rerender } = mount({ state: selected }, "pane");
+
+    const recognized = tiffTextRegionsEditorReducer(selected, {
+      type: "apply_recognized_readings",
+      readings: [{ index: 0, text: "North" }],
+    });
+    rerender({ state: recognized });
+
+    expect(text(container, "Region OCR text").value).toBe("North");
   });
 
   it("waits for the write like every other control", () => {

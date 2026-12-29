@@ -7,8 +7,8 @@
  * never will be. A person works directly on the scan. The Stage draws editing
  * tools after the pane title and completion actions at the far end of the header.
  * A canvas card keeps the floating controls on the right.
- * The reading follows the selected polygon. Bulk actions and notices stay
- * outside the scan in a pane.
+ * The reading follows the selected polygon when it has OCR. Bulk actions
+ * and notices stay outside the scan in a pane.
  *
  * Nothing here decides anything about regions. It renders a reducer state, turns
  * clicks and keystrokes into actions, and keeps every gesture inside itself so the
@@ -646,8 +646,13 @@ export function TiffRegionsEditControls({
     state.mode === "select" && !multi && !confirmDiscard
       ? selectedRegion(state)
       : null;
+  // An OCR result can have a blank reading. A detection only gets a
+  // transcription after a step such as Apply readings supplies one.
   const readingPopup =
-    selected && view ? (
+    selected &&
+    view &&
+    (selected.region.readingField === "reading" ||
+      selected.region.reading !== null) ? (
       <RegionReadingPopup
         key={selected.index}
         inPane={inPane}
