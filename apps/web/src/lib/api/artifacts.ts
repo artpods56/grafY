@@ -2,6 +2,8 @@ import { isStoredNumber, stringifyLosslessJson } from "../lossless-json";
 import { API_BASE, request } from "./client";
 import type {
   ArtifactRef,
+  ArtifactSourceNamesRequest,
+  ArtifactSourceNamesResponse,
   ArtifactValueFilter,
   CreateArtifactRequest,
   CreateArtifactResponse,
@@ -224,6 +226,27 @@ export function getArtifactGpkgLayers(
     `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/${encodeURIComponent(artifactId)}/gpkg/layers`,
     { signal: options.signal },
   );
+}
+
+/** Only references missing from the Library need a metadata lookup. */
+export async function getArtifactSourceNames(
+  workspaceId: string,
+  ids: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const names = new Map<string, string>();
+  const batchSize = 1000;
+  for (let start = 0; start < ids.length; start += batchSize) {
+    const body: ArtifactSourceNamesRequest = {
+      artifact_ids: ids.slice(start, start + batchSize),
+    };
+    const result = await request<ArtifactSourceNamesResponse>(
+      "POST",
+      `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/source-names`,
+      { body },
+    );
+    for (const [id, name] of Object.entries(result.names)) names.set(id, name);
+  }
+  return names;
 }
 
 export function resolveArtifactLineage(

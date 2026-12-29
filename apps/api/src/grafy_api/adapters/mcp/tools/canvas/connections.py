@@ -101,7 +101,8 @@ async def place_artifacts(
 ) -> dict[str, Any]:
     """Feed stored artifacts (uploads, Library items, earlier results) straight
     into a node input, the Workbench's drop of a file or card onto a port. Give
-    `card` to feed from a card already on the canvas, or `artifacts`."""
+    `card` to select an existing card. With `artifacts`, the target Graph gets
+    a source card for the value or list, reusing a unique matching card."""
     if (card is None) == (not artifacts):
         raise ToolError("Give exactly one of artifacts or card")
     async with grafy() as (client, workspace_id):

@@ -914,6 +914,28 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/source-names": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Get Artifact Source Names
+         * @description Resolve display names even for artifacts outside the Library.
+         *
+         *     Unknown and unnamed artifacts are omitted. No artifact content is read.
+         */
+        readonly post: operations["get_artifact_source_names_v1_workspaces__workspace_id__artifacts_source_names_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/credentials": {
         readonly parameters: {
             readonly query?: never;
@@ -2654,6 +2676,18 @@ export interface components {
              * Format: uuid
              */
             readonly sequence_id?: string;
+        };
+        /** ArtifactSourceNamesRequest */
+        readonly ArtifactSourceNamesRequest: {
+            /** Artifact Ids */
+            readonly artifact_ids: readonly string[];
+        };
+        /** ArtifactSourceNamesResponse */
+        readonly ArtifactSourceNamesResponse: {
+            /** Names */
+            readonly names: {
+                readonly [key: string]: string;
+            };
         };
         /** ArtifactSummaryResponse */
         readonly ArtifactSummaryResponse: {
@@ -11689,6 +11723,41 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly get_artifact_source_names_v1_workspaces__workspace_id__artifacts_source_names_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ArtifactSourceNamesRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ArtifactSourceNamesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

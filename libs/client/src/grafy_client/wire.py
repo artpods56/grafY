@@ -187,6 +187,15 @@ class ArtifactRefSequence(BaseModel):
     sequence_id: Annotated[UUID | None, BeforeValidator(_non_null)] = None
 
 
+class ArtifactSourceNamesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_ids: Annotated[list[UUID], Field(min_length=1, max_length=1000)]
+
+
+class ArtifactSourceNamesResponse(BaseModel):
+    names: dict[str, str]
+
+
 class ArtifactSummaryResponse(BaseModel):
     artifact_id: UUID
     artifact_type: str

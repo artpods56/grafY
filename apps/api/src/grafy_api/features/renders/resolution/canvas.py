@@ -2,6 +2,8 @@
 
 from uuid import UUID
 
+from grafy_core.artifacts import ArtifactObject
+from grafy_core.artifacts.names import artifact_source_name
 from grafy_core.domain.identity import WorkspaceAccess
 from grafy_core.kernel.project import CanvasDocument
 
@@ -10,6 +12,14 @@ from grafy_api.features.renders.draw import canvas as draw
 from grafy_api.features.renders.models import WorldBoundsResponse
 from grafy_api.features.renders.resolution.common import stored_ref
 from grafy_api.features.renders.resolution.content import ContentResolution
+
+
+def _name(artifact: ArtifactObject | None) -> str | None:
+    if artifact is None:
+        return None
+    return artifact_source_name(
+        artifact.library_name, artifact.library_provenance, artifact.metadata
+    )
 
 
 class CanvasResolution:
@@ -26,6 +36,29 @@ class CanvasResolution:
         part: layout.CanvasPart,
         world_bounds: WorldBoundsResponse,
     ) -> draw.CanvasSpec:
+        artifact_ids: list[UUID] = []
+        for card in part.cards:
+            ref = stored_ref(card)
+            if ref is not None:
+                artifact_ids.append(ref.artifact_id)
+        # Only wire sources and targets visible together in this render.
+        visible_cards = {card.id for card in part.cards}
+        by_node: dict[str, dict[tuple[str, str | None], tuple[str, ...]]] = {
+            node.id: {(plug.port, plug.id): () for plug in node.input_plugs}
+            for node in part.nodes
+        }
+        for origin in document.origins:
+            if origin.to_node not in by_node:
+                continue
+            owners = dict.fromkeys(
+                owner
+                for owner in origin.source_card_ids or ()
+                if owner is not None and owner in visible_cards
+            )
+            if owners:
+                by_node[origin.to_node][origin.to_port, origin.to_plug] = tuple(owners)
+        artifacts = await self._content.get_many(access.workspace_id, artifact_ids)
+
         nodes: list[draw.CanvasNodeSpec] = []
         for node in part.nodes:
             rect = layout.node_world_rect(node)
@@ -46,19 +79,13 @@ class CanvasResolution:
                     width=rect[2] - rect[0],
                     height=rect[3] - rect[1],
                     input_ports=tuple(
-                        dict.fromkeys(plug.port for plug in node.input_plugs)
+                        draw.CanvasInputSpec(port, owners)
+                        for (port, _), owners in by_node[node.id].items()
                     ),
                     output_ports=output_ports,
                     focused=part.focused,
                 )
             )
-        artifact_ids: list[UUID] = []
-        for card in part.cards:
-            ref = stored_ref(card)
-            if ref is not None:
-                artifact_ids.append(ref.artifact_id)
-        artifacts = await self._content.get_many(access.workspace_id, artifact_ids)
-
         thumbnails: dict[UUID, bytes | None] = {}
         cards: list[draw.CanvasCardSpec] = []
         for card in part.cards:
@@ -77,7 +104,7 @@ class CanvasResolution:
             cards.append(
                 draw.CanvasCardSpec(
                     id=card.id,
-                    title=card.title or card.id,
+                    title=card.title or _name(artifact) or card.id,
                     artifact_type=artifact_type,
                     x=rect[0],
                     y=rect[1],

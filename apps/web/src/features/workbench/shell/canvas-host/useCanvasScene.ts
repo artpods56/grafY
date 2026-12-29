@@ -9,6 +9,8 @@ import {
   type PlacedLibraryItem,
 } from "@/lib/api";
 
+import { getArtifactSourceNames } from "@/lib/api/artifacts";
+import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { artifactOriginConnections } from "../../artifacts/artifact-connections";
 import {
   ARTIFACT_CARD_EDGE_TYPE,
@@ -386,6 +388,24 @@ export function useCanvasScene({
     return items;
   }, [libraryTree]);
 
+  // Cards may hold staged uploads and authored values outside the Library.
+  const unlistedIds = React.useMemo(() => {
+    const ids = new Set<string>();
+    for (const card of activeCardLayer.nodes) {
+      for (const ref of cardArtifactRefs(card.data.artifactRef)) {
+        if (!libraryItemsByArtifactId.has(ref.artifact_id))
+          ids.add(ref.artifact_id);
+      }
+    }
+    return [...ids].sort();
+  }, [activeCardLayer.nodes, libraryItemsByArtifactId]);
+  const { data: sourceNamesByArtifactId } = useSWR(
+    libraryTree && unlistedIds.length
+      ? ["artifact-source-names", workspaceId, unlistedIds]
+      : null,
+    () => getArtifactSourceNames(workspaceId, unlistedIds),
+  );
+
   const pdfCardArtifactIds = React.useMemo(
     () =>
       registry
@@ -506,6 +526,7 @@ export function useCanvasScene({
       artifactCardNodes: activeCardLayer.nodes,
       artifactOriginEdges: baseArtifactOriginEdges,
       libraryItemsByArtifactId,
+      sourceNamesByArtifactId,
       imageNaturalSizes: cellImageNaturalSizes,
       pdfPageInfos,
       onRetryPdfInfo: retryPdfInfo,
@@ -545,6 +566,7 @@ export function useCanvasScene({
     configSections,
     graphSemantics,
     libraryItemsByArtifactId,
+    sourceNamesByArtifactId,
     localAuthoringEnabled,
     packsSettingsHref,
     nodeInstanceStates,

@@ -4,6 +4,9 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from PIL import ImageColor
+from grafy_api.features.renders.draw.primitives import ACCENT
+from grafy_core.domain.graph_documents import CanvasOrigin, GraphPoint
 from grafy_api.features.renders.models import (
     MAX_RENDER_PIXELS,
     CanvasRenderMeta,
@@ -20,6 +23,7 @@ from apps.api.tests.features.renders.render_documents import (
     GRAPH_ID,
     OWNER_ACCESS,
     PROJECT_ID,
+    TABLE_REF,
 )
 
 
@@ -52,6 +56,44 @@ async def test_canvas_render_draws_everything(tmp_path: Path) -> None:
     image = decode(render.png)
     assert image.size == (640, 480)
     assert non_uniform(image)
+
+
+@pytest.mark.parametrize("plug", ["b-plug-in", None])
+async def test_origin_wire_crosses_the_gap_from_a_saved_card(
+    tmp_path: Path, plug: str | None
+) -> None:
+    harness = make_service(tmp_path)
+    card = harness.document.cards[0].model_copy(
+        update={"position": GraphPoint(x=0, y=100)}
+    )
+    node = harness.document.nodes[1]
+    if plug is None:
+        node = node.model_copy(update={"input_plugs": ()})
+    origin = CanvasOrigin(
+        id="sheet",
+        to_node=node.id,
+        to_port="in",
+        to_plug=plug,
+        source_card_ids=(card.id,),
+        value=TABLE_REF,
+    )
+    document = CanvasDocument(nodes=(node,), cards=(card,), origins=(origin,))
+
+    render = await harness.service.render_canvas(
+        access=OWNER_ACCESS,
+        project_id=PROJECT_ID,
+        document=document,
+        width=960,
+        height=540,
+    )
+
+    # The middle column is in the empty space between this card and this step.
+    image = decode(render.png)
+    middle = [image.getpixel((image.width // 2, y)) for y in range(image.height)]
+    assert ImageColor.getrgb(ACCENT) in middle
+    assert isinstance(render.meta, CanvasRenderMeta)
+    assert render.meta.edge_count == 0
+    assert render.meta.card_count == 1
 
 
 async def test_canvas_render_focus_subset_and_unknown_node(tmp_path: Path) -> None:

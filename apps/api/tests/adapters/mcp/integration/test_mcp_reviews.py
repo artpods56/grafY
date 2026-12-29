@@ -518,19 +518,16 @@ def test_inspect_review_items_separates_orphaned_saved_decisions(
             },
             token=stage.editor_token,
         )
-        expected_origin = {
-            "id": "items-review",
-            "to_node": "review",
-            "to_port": "items",
-            "value": {
-                "artifact_id": items_table["artifact_id"],
-                "artifact_type": "table.data",
-                "schema_version": 1,
-                "content_hash": items_table["content_hash"],
-            },
-        }
+        saved = stage.ok(
+            "get_project",
+            {"project_id": address["project_id"]},
+            token=stage.editor_token,
+        )["document"]
+        expected_origin = next(o for o in saved["origins"] if o["id"] == "items-review")
+        assert expected_origin["source_card_ids"]
         replacement_origin = {
             **expected_origin,
+            "source_card_ids": None,
             "value": {
                 "artifact_id": patched["artifact_id"],
                 "artifact_type": "table.data",

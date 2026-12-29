@@ -50,6 +50,7 @@ from grafy_core.nodes import ArtifactTypeVariable, Node, PortShape
 from grafy_core.nodes.config_ports import is_config_port_name
 from grafy_core.contracts.schema import validate_json_schema_value
 
+from grafy_client.source_cards import with_source_cards
 from grafy_client.graph_ports import (
     CatalogPortResolver,
     graph_interface,
@@ -383,6 +384,7 @@ class GraphBuilder:
         self._edges: list[CanvasEdge] = []
         self._origins: list[CanvasOrigin] = []
         self._cards: list[CanvasCard] = []
+        self._placed_origins: set[str] = set()
         self._card_bindings: list[GraphPresentationBinding] = []
         # Loaded from an existing canvas and carried through unchanged: nodes the
         # catalog cannot describe (modules, a node of an unsubscribed
@@ -1190,12 +1192,11 @@ class GraphBuilder:
         conversion_path: Sequence[GraphConversion] = (),
         collection_mode: Literal["direct", "map"] = "direct",
     ) -> None:
-        """Satisfy ``target`` with a stored artifact instead of an upstream edge.
+        """Feed an exact stored value into an input.
 
-        This writes an origin: the exact reference becomes the input, and no node is
-        added. Passing a Library card (from :meth:`add_artifact_card`) records the
-        card as the owner of that contribution, the way dropping a card on an input
-        does in the Workbench.
+        Passing a reference or sequence gives it a source card in the target
+        Graph. A single matching card there is reused. Pass a CardHandle to
+        choose a specific copy. Settings and Review-managed values stay inline.
         """
         if target.builder_identity is not self._identity:
             raise GraphBuilderError("Cannot place into a handle from another builder")
@@ -1246,6 +1247,8 @@ class GraphBuilder:
             target_node.bind(target_port.artifact_type_variable, delivered)
         if input_plug is not None:
             target_node.add_plug(input_plug)
+        if card_id is None:
+            self._placed_origins.add(origin.id)
         self._origins.append(origin)
 
     def _origin_type(
@@ -1471,7 +1474,7 @@ class GraphBuilder:
             for node_id in self._node_order
         ]
         try:
-            return CanvasDocument(
+            canvas = CanvasDocument(
                 graphs=tuple(self._graphs),
                 nodes=tuple(nodes),
                 edges=tuple(self._edges),
@@ -1483,6 +1486,8 @@ class GraphBuilder:
             )
         except ValidationError as exc:
             raise GraphBuilderError(f"Canvas document is invalid: {exc}") from exc
+
+        return with_source_cards(canvas, self._placed_origins, self._catalog)
 
     def _require_complete(self, *, open_inputs: bool) -> None:
         for authored in self._nodes.values():

@@ -11,8 +11,9 @@ from grafy_client import (
     canvas_commands,
     place_new_items,
 )
+from grafy_core.artifacts import ArtifactRefSequence
 from grafy_core.domain.collaboration import ProjectCommand
-from grafy_core.domain.graph_documents import CanvasNode
+from grafy_core.domain.graph_documents import CanvasNode, CanvasOrigin
 from grafy_core.kernel.project import (
     CanvasDocument,
     ProjectDocumentError,
@@ -99,6 +100,21 @@ def node_or_raise(canvas: CanvasDocument, node_id: str) -> CanvasNode:
         raise ToolError(f"No node {node_id!r} on this canvas; see get_canvas") from exc
 
 
+def _without_cards(origin: CanvasOrigin, removed: set[str]) -> CanvasOrigin | None:
+    """Delete the selected cards' contributions, keeping other copies in order."""
+    owners = origin.source_card_ids
+    if not owners or removed.isdisjoint(owners):
+        return origin
+    keep = [i for i, owner in enumerate(owners) if owner not in removed]
+    if not keep or not isinstance(origin.value, ArtifactRefSequence):
+        return None
+    refs = origin.value.item_refs
+    value = origin.value.model_copy(update={"item_refs": [refs[i] for i in keep]})
+    return origin.model_copy(
+        update={"value": value, "source_card_ids": tuple(owners[i] for i in keep)}
+    )
+
+
 async def remove_items(
     project_id: UUID,
     ids: Annotated[
@@ -114,7 +130,8 @@ async def remove_items(
 ) -> dict[str, Any]:
     """Delete a selection from the canvas, the Delete key. A removed node takes its
     wires and placed artifacts along, and a card that showed it stays, empty. A
-    removed card takes its bindings. A checkpoint restore brings anything back."""
+    removed card takes its bindings and the inputs it supplies. A checkpoint restore
+    brings anything back."""
     wanted = set(ids)
 
     def transform(canvas: CanvasDocument) -> CanvasDocument:
@@ -133,14 +150,18 @@ async def remove_items(
         unknown = sorted(wanted - known)
         if unknown:
             raise ToolError(f"Nothing to remove with id {', '.join(unknown)}")
-        remaining = canvas.remove_items(
-            node_ids=wanted, card_ids=wanted, note_ids=wanted
+        cards = {card.id for card in canvas.cards if card.id in wanted}
+        origins = tuple(
+            kept
+            for origin in canvas.origins
+            if origin.id not in wanted
+            and (kept := _without_cards(origin, cards)) is not None
+        )
+        remaining = canvas.with_changes(origins=origins).remove_items(
+            node_ids=wanted, card_ids=cards, note_ids=wanted
         )
         return remaining.with_changes(
             edges=tuple(edge for edge in remaining.edges if edge.id not in wanted),
-            origins=tuple(
-                origin for origin in remaining.origins if origin.id not in wanted
-            ),
             bindings=tuple(
                 binding for binding in remaining.bindings if binding.id not in wanted
             ),

@@ -26,6 +26,9 @@ class ArtifactsCalls:
         self.get_artifact_download = portal.bind(
             resources.artifacts.get_artifact_download
         )
+        self.get_artifact_source_names = portal.bind(
+            resources.artifacts.get_artifact_source_names
+        )
         self.get_geo_exact_feature = portal.bind(
             resources.artifacts.get_geo_exact_feature
         )

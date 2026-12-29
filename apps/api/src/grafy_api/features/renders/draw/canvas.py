@@ -25,6 +25,17 @@ from grafy_api.features.renders.draw.primitives import (
 )
 
 
+_PORT_TOP = 46
+_PORT_STEP = 16
+_MAX_PORTS = 8
+
+
+@dataclass(frozen=True, slots=True)
+class CanvasInputSpec:
+    name: str
+    source_card_ids: tuple[str, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class CanvasNodeSpec:
     id: str
@@ -34,7 +45,7 @@ class CanvasNodeSpec:
     y: float
     width: float
     height: float
-    input_ports: tuple[str, ...]
+    input_ports: tuple[CanvasInputSpec, ...]
     output_ports: tuple[str, ...]
     focused: bool
 
@@ -246,6 +257,21 @@ def draw_canvas(
             width=1,
         )
 
+    # Draw behind the cards, ending at the same row as the input socket.
+    for node in spec.nodes:
+        x, y = to_screen((node.x, node.y))
+        for index, port in enumerate(node.input_ports[:_MAX_PORTS]):
+            p3 = (x, int(y) + _PORT_TOP + index * _PORT_STEP)
+            for card_id in port.source_card_ids:
+                rect = card_rects[card_id]
+                p0 = to_screen((rect[2], (rect[1] + rect[3]) / 2))
+                reach = max(16.0, abs(p3[0] - p0[0]) / 2)
+                draw.line(
+                    _bezier(p0, (p0[0] + reach, p0[1]), (p3[0] - reach, p3[1]), p3),
+                    fill=ACCENT,
+                    width=2,
+                )
+
     # Artifact cards.
     for card in spec.cards:
         box = (
@@ -265,11 +291,8 @@ def draw_canvas(
         draw.rectangle(
             (box[0], box[1] + header_h - 8, box[2], box[1] + header_h), fill="#F1F5F9"
         )
-        title = clip_text(
-            draw, card.title or card.id, fonts.small, max(1.0, box[2] - box[0] - 12)
-        )
-        draw.text((box[0] + 6, box[1] + 5), title, font=fonts.small, fill=TEXT)
-        if card.artifact_type:
+        badge_w = 0.0
+        if card.artifact_type and box[2] - box[0] > 140:
             badge = clip_text(draw, card.artifact_type, fonts.small, 90)
             badge_w = draw.textlength(badge, font=fonts.small) + 8
             rounded(
@@ -282,6 +305,13 @@ def draw_canvas(
             draw.text(
                 (box[2] - badge_w, box[1] + 5), badge, font=fonts.small, fill=ACCENT
             )
+        title = clip_text(
+            draw,
+            card.title or card.id,
+            fonts.small,
+            max(1.0, box[2] - box[0] - 12 - badge_w),
+        )
+        draw.text((box[0] + 6, box[1] + 5), title, font=fonts.small, fill=TEXT)
         body_box = (box[0] + 6, box[1] + header_h + 4, box[2] - 6, box[3] - 6)
         if card.thumbnail is not None:
             thumb = decode_png(card.thumbnail)
@@ -346,25 +376,28 @@ def draw_canvas(
             font=fonts.small,
             fill=SUBTLE,
         )
-        port_top = box[1] + header_h + 20
-        for index, port in enumerate(node.input_ports[:8]):
-            cy = port_top + index * 16
+        port_top = box[1] + _PORT_TOP
+        inputs = node.input_ports[:_MAX_PORTS]
+        for index, port in enumerate(inputs):
+            cy = port_top + index * _PORT_STEP
+            if port.source_card_ids:
+                draw.line((box[0], cy, box[0] + 8, cy), fill=ACCENT, width=2)
             draw.ellipse(
                 (box[0] + 4, cy - 4, box[0] + 12, cy + 4),
-                fill=SURFACE,
+                fill=ACCENT if port.source_card_ids else SURFACE,
                 outline=ACCENT,
                 width=1,
             )
             draw.text(
                 (box[0] + 16, cy - 6),
                 clip_text(
-                    draw, port, fonts.small, max(1.0, (box[2] - box[0]) / 2 - 20)
+                    draw, port.name, fonts.small, max(1.0, (box[2] - box[0]) / 2 - 20)
                 ),
                 font=fonts.small,
-                fill=SUBTLE,
+                fill=TEXT if port.source_card_ids else SUBTLE,
             )
-        for index, port in enumerate(node.output_ports[:8]):
-            cy = port_top + index * 16
+        for index, output in enumerate(node.output_ports[:_MAX_PORTS]):
+            cy = port_top + index * _PORT_STEP
             draw.ellipse(
                 (box[2] - 12, cy - 4, box[2] - 4, cy + 4),
                 fill=ACCENT,
@@ -372,7 +405,7 @@ def draw_canvas(
                 width=1,
             )
             label = clip_text(
-                draw, port, fonts.small, max(1.0, (box[2] - box[0]) / 2 - 20)
+                draw, output, fonts.small, max(1.0, (box[2] - box[0]) / 2 - 20)
             )
             draw.text(
                 (box[2] - 16 - draw.textlength(label, font=fonts.small), cy - 6),
@@ -387,6 +420,7 @@ __all__ = [
     "CanvasCardSpec",
     "CanvasEdgeSpec",
     "CanvasFrameSpec",
+    "CanvasInputSpec",
     "CanvasLinkSpec",
     "CanvasNodeSpec",
     "CanvasNoteSpec",

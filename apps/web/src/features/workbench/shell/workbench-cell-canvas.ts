@@ -787,6 +787,7 @@ export function buildWorkbenchCellScene({
   artifactCardNodes,
   artifactOriginEdges,
   libraryItemsByArtifactId,
+  sourceNamesByArtifactId,
   imageNaturalSizes,
   pdfPageInfos,
   onRetryPdfInfo,
@@ -821,6 +822,7 @@ export function buildWorkbenchCellScene({
   artifactOriginEdges?: readonly ArtifactOriginEdge[];
   /** The Library's files by artifact id, to name a card's single artifact. */
   libraryItemsByArtifactId?: ReadonlyMap<string, PlacedLibraryItem>;
+  sourceNamesByArtifactId?: ReadonlyMap<string, string>;
   /** Decoded natural pixel dimensions by image content URL, for auto-fit cards. */
   imageNaturalSizes?: ReadonlyMap<string, { width: number; height: number }>;
   /** Loaded page counts or preview errors for single-PDF cards, by artifact id. */
@@ -1072,7 +1074,10 @@ export function buildWorkbenchCellScene({
               thumbnailUrl: workspaceId
                 ? thumbnailUrlFor(ref, workspaceId, registry, 512)
                 : null,
-              label: item ? libraryFileDisplayName(item) : `#${index + 1}`,
+              label: item
+                ? libraryFileDisplayName(item)
+                : (sourceNamesByArtifactId?.get(ref.artifact_id) ??
+                  `#${index + 1}`),
               ...(byteSizeLabel ? { byteSizeLabel } : {}),
             };
           }),
@@ -1110,9 +1115,14 @@ export function buildWorkbenchCellScene({
                 : {}),
             }
           : undefined;
-      if (libraryItem || pdfPages || pdfError || outOfDate) {
+      const sourceName =
+        lead && !sourceEdge
+          ? sourceNamesByArtifactId?.get(lead.artifact_id)
+          : undefined;
+      if (libraryItem || sourceName || pdfPages || pdfError || outOfDate) {
         cardMetadata.set(card.id, {
           outOfDate,
+          ...(sourceName ? { filename: sourceName } : {}),
           ...(libraryItem
             ? {
                 filename: libraryFileDisplayName(libraryItem),
