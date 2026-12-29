@@ -21,12 +21,11 @@ import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { loadOptions as loadListing } from "../../config-ui/field-option-cache";
 import type { ScalarSchemaField } from "../../config-ui/config-schema";
 import {
-  cachedFieldOptions,
   fieldOptionsListingReducer,
   filterFieldOptions,
-  rememberFieldOptions,
 } from "./dynamic-field-options";
 
 const s = stylex.create({
@@ -290,19 +289,13 @@ export function DynamicOptionsField({
     fieldOptionsListingReducer,
     { kind: "idle" },
     ({ request }, dispatch) => {
-      const cached =
-        request.useCache && !request.refresh
-          ? cachedFieldOptions(request.key)
-          : undefined;
-      if (cached) {
-        dispatch({ kind: "loaded", request, result: cached });
-        return;
-      }
-      void listOptions(request.includeAll).then(
-        (result) => {
-          if (request.useCache) rememberFieldOptions(request.key, result);
-          dispatch({ kind: "loaded", request, result });
-        },
+      void loadListing(
+        cacheKey,
+        listOptions,
+        request.includeAll,
+        request.refresh || !request.useCache,
+      ).then(
+        (result) => dispatch({ kind: "loaded", request, result }),
         (error: unknown) =>
           dispatch({
             kind: "error",

@@ -76,6 +76,15 @@ def extension_error(
             if not valid_enum_labels(value) or not isinstance(value, dict):
                 return "expected a non-empty object of strings to strings"
             return None
+        case "x-grafy-enum-from-option":
+            hint = as_mapping(value)
+            source = hint.get("field")
+            if not isinstance(source, str) or source == field or source not in fields:
+                return "expected another config field as option source"
+            fallback = as_list(hint.get("fallback"))
+            if not fallback or not all(map(nonempty_string, fallback)):
+                return "expected non-empty fallback choices"
+            return None
         case "x-grafy-visible-when":
             return predicate_error(value, fields=fields, field=field, ports=input_ports)
         case "x-grafy-column-from-port":

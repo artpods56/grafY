@@ -9,6 +9,8 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { t } from "@/lib/i18n";
+import { listNodeFieldOptions } from "@/lib/api/node-fields";
+import { fieldOptionCacheScope } from "../../cell-canvas/cards/dynamic-field-options";
 import type {
   ArtifactOutputValue,
   ArtifactPreviewKind,
@@ -1123,6 +1125,7 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
   }
   const surface = data.surfaces[nodeId];
   const operator = surface?.kind === "operator" ? surface : null;
+  const projectId = data.projectId;
   const outputStates: Record<string, NodeConfigOutputState> = {};
   for (const port of node.data.spec.outputs) {
     const found = stored.outputs.find((item) => item.port === port.name);
@@ -1201,6 +1204,21 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
           : undefined
       }
       vaultCredentials={operator?.secretInputs}
+      fieldOptions={
+        projectId && data.canEdit
+          ? {
+              scope: fieldOptionCacheScope(nodeId, operator?.secretInputs),
+              list: (fieldName, includeAll) =>
+                listNodeFieldOptions({
+                  workspaceId: data.workspaceId,
+                  projectId,
+                  nodeId,
+                  fieldName,
+                  includeAll,
+                }),
+            }
+          : undefined
+      }
       outputStates={outputStates}
       onOpenOutputBeside={(portName) =>
         data.onSplitBeside(paneId, {

@@ -6,6 +6,7 @@ import pytest
 from pydantic import SecretStr
 
 from grafy_core.nodes.field_options import (
+    DependentChoices,
     FieldOptionsContext,
     FieldOptionsStatus,
 )
@@ -196,3 +197,113 @@ async def test_vision_model_options_filter_by_image_modality_when_reported() -> 
     ) as client:
         fallback = await list_openai_compatible_vision_models(context_for(client))
     assert [opt.value for opt in fallback.options] == ["generic-a", "generic-b"]
+
+
+@pytest.mark.parametrize(
+    ("metadata", "values", "default_label"),
+    [
+        (
+            {
+                "mandatory": False,
+                "default_enabled": True,
+                "default_effort": "xhigh",
+                "supported_efforts": ["xhigh", "medium", "low", "none"],
+            },
+            ("none", "low", "medium", "xhigh"),
+            "XHigh",
+        ),
+        (
+            {
+                "supported_efforts": None,
+                "default_enabled": False,
+                "default_effort": "high",
+            },
+            ("none", "minimal", "low", "medium", "high", "xhigh", "max"),
+            "Off",
+        ),
+        (
+            {"supported_efforts": None, "mandatory": True},
+            ("minimal", "low", "medium", "high", "xhigh", "max"),
+            "On",
+        ),
+        (
+            {
+                "supported_efforts": ["low", "none", "max"],
+                "mandatory": True,
+                "default_effort": "max",
+            },
+            ("low", "max"),
+            "Max",
+        ),
+        (
+            {
+                "supported_efforts": ["low", "minimal", "low", "future"],
+                "default_effort": "none",
+            },
+            ("minimal", "low"),
+            "Off",
+        ),
+        ({"mandatory": False, "default_enabled": True}, (), "On"),
+        ({"supported_efforts": ["medium"]}, ("medium",), None),
+    ],
+)
+async def test_catalogue_maps_reasoning_metadata_to_the_model_option(
+    metadata: dict[str, object],
+    values: tuple[str, ...],
+    default_label: str | None,
+) -> None:
+    model = {"id": "vision", "reasoning": metadata}
+    transport = httpx.MockTransport(
+        lambda _: httpx.Response(200, json={"data": [model]})
+    )
+    async with httpx.AsyncClient(transport=transport) as client:
+        context = context_for(client, base_url="https://openrouter.ai/api/v1")
+
+        result = await list_openai_compatible_vision_models(context)
+
+    assert result.options[0].dependent_choices == (
+        DependentChoices("reasoning_effort", values, default_label),
+    )
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://openrouter.ai/api/v1", (DependentChoices("reasoning_effort", ()),)),
+        ("https://provider.example/v1", ()),
+    ],
+)
+async def test_absent_reasoning_is_conclusive_only_on_a_known_catalogue(
+    url: str, expected: tuple[DependentChoices, ...]
+) -> None:
+    transport = httpx.MockTransport(
+        lambda _: httpx.Response(200, json={"data": [{"id": "plain"}]})
+    )
+    async with httpx.AsyncClient(transport=transport) as client:
+        context = context_for(client, base_url=url)
+
+        result = await list_openai_compatible_models(context)
+
+    assert result.options[0].dependent_choices == expected
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"supported_parameters": ["reasoning"]},
+        {"reasoning": {"supported_efforts": "high"}},
+        {"reasoning": {"supported_efforts": [False]}},
+    ],
+)
+async def test_dynamic_or_unreadable_efforts_keep_the_fallback(
+    metadata: dict[str, object],
+) -> None:
+    transport = httpx.MockTransport(
+        lambda _: httpx.Response(200, json={"data": [{"id": "router", **metadata}]})
+    )
+    async with httpx.AsyncClient(transport=transport) as client:
+        context = context_for(client, base_url="https://openrouter.ai/api/v1")
+
+        result = await list_openai_compatible_models(context)
+
+    assert result.options[0].dependent_choices == ()

@@ -159,6 +159,14 @@ layers and bucket names all fit that one shape.
 - Suggestions never constrain the value. A person can always type an identifier
   no provider listed, and a field whose family offers nothing draws its plain
   control.
+- A sibling enum can declare `field_ui(enum_from_option=("model", fallback))`.
+  Each model option may carry `DependentChoices` naming that enum, its explicit
+  overrides and a label for its default. Missing metadata uses the fallback.
+  An empty set permits only the schema default. Reuse the complete listing for
+  the current credential so the editor can resolve a local selection before
+  the saved head catches up, even when the picker shows a curated subset.
+  Only an explicit change of the source field can reset an incompatible
+  override. Loading a saved graph or losing discovery must preserve it.
 - What comes back is not trusted: the Workbench drops any option or message that
   carries one of the secrets it just handed over, because an upstream echoes
   request context into what it returns.

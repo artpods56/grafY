@@ -18,6 +18,7 @@ from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.ports.node_secrets import ResolvedNodeSecret
 
 __all__ = [
+    "DependentChoices",
     "FieldOption",
     "FieldOptionsContext",
     "FieldOptionsResult",
@@ -37,11 +38,21 @@ class FieldOptionsStatus(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class DependentChoices:
+    """Allowed overrides for a sibling enum. Empty means default only."""
+
+    field: str
+    values: tuple[str, ...]
+    default_label: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class FieldOption:
     """One suggested value, with an optional human-facing label."""
 
     value: str
     label: str | None = None
+    dependent_choices: tuple[DependentChoices, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,11 +127,17 @@ def redact_secrets(
                 return True
         return False
 
+    def safe_choices(choices: DependentChoices) -> bool:
+        if exposed(choices.field) or any(exposed(value) for value in choices.values):
+            return False
+        return choices.default_label is None or not exposed(choices.default_label)
+
     options = tuple(
         option
         for option in result.options
         if not exposed(option.value)
         and (option.label is None or not exposed(option.label))
+        and all(safe_choices(choices) for choices in option.dependent_choices)
     )
     dropped = len(result.options) - len(options)
     adjusted_total = max(len(options), result.total_count - dropped)

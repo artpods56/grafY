@@ -279,6 +279,16 @@ def test_field_ui_rejects_bad_schema_field_arguments() -> None:
     ("key", "value", "error"),
     [
         ("x-grafy-other", True, "unknown extension"),
+        (
+            "x-grafy-enum-from-option",
+            {"field": "missing", "fallback": ["area"]},
+            "expected another config field as option source",
+        ),
+        (
+            "x-grafy-enum-from-option",
+            {"field": "mode", "fallback": ["bad"]},
+            "fallback must use declared enum values",
+        ),
         ("x-grafy-advanced", 1, "expected a boolean"),
         ("x-grafy-hidden", "false", "expected a boolean"),
         ("x-grafy-auto-id", None, "expected a boolean"),

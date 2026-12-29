@@ -39,6 +39,7 @@ from grafy_plugin_ai.llm.openai_client import (
 )
 from grafy_plugin_ai.llm.reasoning import (
     REASONING_EFFORT_LABELS,
+    REASONING_OPTIONS,
     ReasoningEffortChoice,
 )
 
@@ -78,10 +79,11 @@ class LlmStructuredExtractorConfig(NodeConfig):
             advanced=True,
             widget="segmented",
             enum_labels=REASONING_EFFORT_LABELS,
+            enum_from_option=REASONING_OPTIONS,
         ),
     )
     max_completion_tokens: int = Field(
-        default=4_096,
+        default=16_384,
         ge=1,
         le=1_000_000,
         title="Max completion tokens",

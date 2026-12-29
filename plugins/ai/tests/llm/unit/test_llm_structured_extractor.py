@@ -165,6 +165,7 @@ def test_cache_identity_and_concurrency_follow_the_config() -> None:
         config=LlmStructuredExtractorConfig(
             model="gpt-4.1-mini-2025-04-14",
             temperature=0.2,
+            reasoning_effort="none",
             max_concurrency=3,
             strict_schema=False,
         ),
@@ -178,6 +179,7 @@ def test_cache_identity_and_concurrency_follow_the_config() -> None:
     assert identity.revision == "gpt-4.1-mini-2025-04-14"
     assert extractor.max_concurrency() == 3
     options = identity.options_payload()
+    assert options["reasoning_effort"] == "none"
     assert options["temperature"] == 0.2
     assert options["strict_schema"] is False
 
@@ -516,6 +518,7 @@ async def test_text_and_image_requests_use_strict_json_schema(
     assert result.usage["total_tokens"] == 14
     payload = _payload(recorder.requests[0])
     assert payload["model"] == "extract-model"
+    assert payload["max_completion_tokens"] == 16_384
     assert "reasoning_effort" not in payload
     messages = cast(list[object], payload["messages"])
     system = cast(dict[str, object], messages[0])
@@ -793,3 +796,22 @@ async def test_strict_schema_round_trip_returns_an_absent_field_for_a_null_enum_
         "type": ["array", "null"],
         "items": {"type": "string", "enum": ["red", "blue"]},
     }
+
+
+async def test_openrouter_disables_reasoning_in_extraction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = RequestRecorder(completion(content='{"name":"Ada"}'))
+    provider = _provider(monkeypatch, recorder)
+
+    await provider.extract(
+        request=ExtractionRequest(text="Ada", json_schema=SCHEMA),
+        config=LlmStructuredExtractorConfig(reasoning_effort="none"),
+        api_key=SecretStr(API_KEY),
+        workspace_id=WORKSPACE_ID,
+        base_url="https://openrouter.ai/api/v1",
+    )
+
+    payload = _payload(recorder.requests[0])
+    assert payload["reasoning"] == {"effort": "none"}
+    assert "reasoning_effort" not in payload

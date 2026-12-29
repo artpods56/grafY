@@ -3,34 +3,6 @@ import type { NodeFieldOption, NodeFieldOptions } from "@/lib/api/contract";
 
 import type { CellSecretInputSpec } from "../cell-contracts";
 
-const MAX_CACHED_FIELDS = 32;
-const optionCache = new Map<string, NodeFieldOptions>();
-
-/** The last listing for one card field, or nothing once it went stale. */
-export function cachedFieldOptions(key: string): NodeFieldOptions | undefined {
-  return optionCache.get(key);
-}
-
-/** Only a listing that worked is worth repeating to the next focus. */
-export function rememberFieldOptions(
-  key: string,
-  result: NodeFieldOptions,
-): void {
-  if (result.status !== "ok" || result.curated) return;
-  if (optionCache.has(key)) {
-    optionCache.delete(key);
-  } else if (optionCache.size >= MAX_CACHED_FIELDS) {
-    const oldest = optionCache.keys().next().value;
-    if (oldest !== undefined) optionCache.delete(oldest);
-  }
-  optionCache.set(key, result);
-}
-
-/** Test hook: the cache outlives one mount, so cases have to separate. */
-export function clearFieldOptionCache(): void {
-  optionCache.clear();
-}
-
 type ListingRequest = {
   key: string;
   includeAll: boolean;
@@ -80,6 +52,7 @@ export type FieldOptionSecretSlot = Pick<
   "name" | "state" | "revision"
 > & {
   vault?: {
+    credentials?: readonly { id: string; updated_at: string }[];
     status: Pick<
       NodeSecretStatus,
       "effective_credential_id" | "effective_source"
@@ -102,7 +75,10 @@ export function fieldOptionCacheScope(
     const status = secret.vault?.status;
     const bound =
       status?.effective_credential_id ?? status?.effective_source ?? "none";
-    return `${secret.name}=${secret.state}:${secret.revision}:${bound}`;
+    const updated = secret.vault?.credentials?.find(
+      (item) => item.id === bound,
+    )?.updated_at;
+    return `${secret.name}=${secret.state}:${secret.revision}:${bound}${updated ? ":" + updated : ""}`;
   });
   return `${cardId}{${slots.join(",")}}`;
 }

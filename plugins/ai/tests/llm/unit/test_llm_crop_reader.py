@@ -300,7 +300,7 @@ def test_config_defaults_and_ui_metadata() -> None:
     assert config.model == "gpt-4.1-mini"
     assert config.temperature == 0.0
     assert config.reasoning_effort == "default"
-    assert config.max_completion_tokens == 4_096
+    assert config.max_completion_tokens == 16_384
     assert config.max_sheet_crops == 16
     assert config.max_sheet_edge == 1_536
     assert config.max_concurrency == 4
@@ -317,9 +317,13 @@ def test_config_defaults_and_ui_metadata() -> None:
     assert properties["reasoning_effort"]["x-grafy-widget"] == "segmented"
     assert properties["reasoning_effort"]["enum"] == [
         "default",
+        "none",
+        "minimal",
         "low",
         "medium",
         "high",
+        "xhigh",
+        "max",
     ]
     assert properties["max_sheet_crops"]["x-grafy-advanced"] is True
     assert properties["max_sheet_edge"]["x-grafy-advanced"] is True
@@ -354,8 +358,8 @@ def test_config_rejects_unsafe_base_urls(base_url: str) -> None:
         validate_openai_base_url(base_url)
 
 
-@pytest.mark.parametrize("effort", ["none", "minimal", "xhigh", ""])
-def test_config_rejects_a_reasoning_level_gateways_disagree_on(effort: str) -> None:
+@pytest.mark.parametrize("effort", ["off", "ultra", ""])
+def test_config_rejects_unknown_reasoning_levels(effort: str) -> None:
     with pytest.raises(ValidationError):
         VisionLlmCropReaderConfig.model_validate({"reasoning_effort": effort})
 
@@ -512,6 +516,8 @@ def test_a_named_reasoning_level_busts_the_crop_reading_cache() -> None:
         "reasoning_effort" not in reader("default").cache_identity().options_payload()
     )
     assert reader("low").cache_identity().options_payload()["reasoning_effort"] == "low"
+    assert reader("default").cache_identity() != reader("none").cache_identity()
+    assert reader("none").cache_identity() != reader("xhigh").cache_identity()
     assert reader("default").cache_identity() != reader("low").cache_identity()
     assert reader("low").cache_identity() != reader("high").cache_identity()
     assert reader("low").cache_identity() == reader("low").cache_identity()
@@ -609,6 +615,7 @@ async def test_sdk_reads_contact_sheets_reports_progress_and_accepts_fenced_json
         ("Calling Vision LLM text recognizer…", 4, 4),
     ]
     first_payload = _payload(recorder.requests[0])
+    assert first_payload["max_completion_tokens"] == 16_384
     system_msg = _as_object_dict(_as_object_list(first_payload["messages"])[0])
     assert "Historical Cyrillic maps." in cast(str, system_msg["content"])
     assert '{"readings":' in cast(str, system_msg["content"])
@@ -648,7 +655,9 @@ async def test_sdk_falls_back_when_endpoint_rejects_json_schema_response_format(
     assert seen_response_formats == [True, False, False]
 
 
-@pytest.mark.parametrize("effort", ["low", "medium", "high"])
+@pytest.mark.parametrize(
+    "effort", ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+)
 async def test_sdk_sends_a_chosen_reasoning_level_on_every_sheet(
     monkeypatch: pytest.MonkeyPatch, effort: ReasoningEffortLevel
 ) -> None:
@@ -1204,3 +1213,34 @@ async def test_sdk_reports_length_truncation_clearly_on_single_crop(
             workspace_id=WORKSPACE_ID,
             base_url=OPENROUTER_BASE_URL,
         )
+
+
+@pytest.mark.parametrize("effort", ["default", "none", "xhigh"])
+async def test_openrouter_effort_survives_sheet_schema_fallback(
+    monkeypatch: pytest.MonkeyPatch, effort: ReasoningEffortChoice
+) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        if "response_format" in _payload(request):
+            return httpx.Response(400, text="json_schema unsupported")
+        return completion_response(content='{"readings":[{"id":1,"text":"Alpha"}]}')
+
+    recorder = RequestRecorder(respond)
+    recorder.install(monkeypatch)
+    provider = VisionLlmCropReaderSdkProvider()
+
+    await provider.recognize(
+        crops=[_crop_png()],
+        config=VisionLlmCropReaderConfig(reasoning_effort=effort),
+        api_key=SecretStr(API_KEY),
+        workspace_id=WORKSPACE_ID,
+        base_url="https://openrouter.ai/api/v1",
+    )
+
+    assert len(recorder.requests) == 2
+    for request in recorder.requests:
+        payload = _payload(request)
+        assert "reasoning_effort" not in payload
+        if effort == "default":
+            assert "reasoning" not in payload
+        else:
+            assert payload["reasoning"] == {"effort": effort}

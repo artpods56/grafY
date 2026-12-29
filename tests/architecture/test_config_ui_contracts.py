@@ -112,11 +112,19 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
                 "reasoning_effort": {
                     "x-grafy-advanced": True,
                     "x-grafy-widget": "segmented",
+                    "x-grafy-enum-from-option": {
+                        "field": "model",
+                        "fallback": ["default", "low", "medium", "high"],
+                    },
                     "x-grafy-enum-labels": {
                         "default": "Default",
+                        "none": "Off",
+                        "minimal": "Minimal",
                         "low": "Low",
                         "medium": "Medium",
                         "high": "High",
+                        "xhigh": "XHigh",
+                        "max": "Max",
                     },
                 },
                 "strict_schema": {

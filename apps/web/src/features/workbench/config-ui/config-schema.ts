@@ -87,6 +87,7 @@ interface SchemaFieldBase {
   widget?: ConfigWidgetKind;
   /** The family offers choices for this field; any value still counts. */
   dynamicOptions?: boolean;
+  enumFromOption?: { field: string; fallback: readonly string[] };
   enumLabels?: Readonly<Record<string, string>>;
   group?: string;
   visibleWhen?: VisibleWhenPredicate;
@@ -826,6 +827,7 @@ function fieldMetadata(
 ): SchemaFieldBase {
   const widget = schema["x-grafy-widget"];
   const labels = schema["x-grafy-enum-labels"];
+  const dependency = record(schema["x-grafy-enum-from-option"]);
   const group = schema["x-grafy-group"];
   const visibleWhen = parseVisibleWhen(schema["x-grafy-visible-when"]);
   const columnFromPort = parseColumnFromPort(
@@ -851,6 +853,16 @@ function fieldMetadata(
       : {}),
     ...(isWidgetKind(widget) ? { widget } : {}),
     ...(isStringMap(labels) ? { enumLabels: labels } : {}),
+    ...(dependency &&
+    isNonEmptyString(dependency.field) &&
+    isStringArray(dependency.fallback)
+      ? {
+          enumFromOption: {
+            field: dependency.field,
+            fallback: dependency.fallback,
+          },
+        }
+      : {}),
     ...(isNonEmptyString(group) ? { group } : {}),
     ...(visibleWhen ? { visibleWhen } : {}),
     ...(schema["x-grafy-auto-id"] === true ? { autoId: true } : {}),

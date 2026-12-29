@@ -93,6 +93,7 @@ def field_ui(
     hidden: bool = False,
     auto_id: bool = False,
     dynamic_options: bool = False,
+    enum_from_option: tuple[str, Sequence[str]] | None = None,
     widget: WidgetKind | None = None,
     enum_labels: Mapping[str, str] | None = None,
     group: str | None = None,
@@ -115,6 +116,19 @@ def field_ui(
             raise ValueError(f"{key} must be a boolean")
         if value:
             extra[key] = True
+    if enum_from_option is not None:
+        source, fallback = enum_from_option
+        if (
+            not nonempty_string(source)
+            or not is_sequence(fallback)
+            or not fallback
+            or not all(map(nonempty_string, fallback))
+        ):
+            raise ValueError("Expected an option source and fallback choices")
+        extra["x-grafy-enum-from-option"] = {
+            "field": source,
+            "fallback": list(fallback),
+        }
     if widget is not None:
         if not valid_widget(widget):
             raise ValueError(f"unknown x-grafy-widget {widget!r}")
@@ -304,6 +318,11 @@ def validate_config_ui_schema(
                         schema_input_ports=schema_input_ports,
                         layers=layers,
                     )
+                    if key == "x-grafy-enum-from-option" and error is None:
+                        fallback = as_list(as_mapping(value)["fallback"])
+                        declared = enum_keys(layers, active_refs)
+                        if any(option not in declared for option in fallback):
+                            error = "fallback must use declared enum values"
                     if key == "x-grafy-enum-labels" and error is None:
                         unknown = as_mapping(value).keys() - enum_keys(
                             layers, active_refs

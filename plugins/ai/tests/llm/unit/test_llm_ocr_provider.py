@@ -302,7 +302,7 @@ def test_config_defaults_and_prompt_fields_use_textareas() -> None:
     assert "headings" in config.system_prompt
     assert config.temperature == 0.0
     assert config.reasoning_effort == "default"
-    assert config.max_completion_tokens == 4_096
+    assert config.max_completion_tokens == 16_384
     assert config.timeout_ms == 120_000
     assert config.max_retries == 0
 
@@ -321,14 +321,22 @@ def test_config_defaults_and_prompt_fields_use_textareas() -> None:
     assert properties["max_completion_tokens"]["x-grafy-advanced"] is True
     assert properties["reasoning_effort"] == {
         **properties["reasoning_effort"],
-        "enum": ["default", "low", "medium", "high"],
+        "enum": ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"],
         "x-grafy-advanced": True,
         "x-grafy-widget": "segmented",
+        "x-grafy-enum-from-option": {
+            "field": "model",
+            "fallback": ["default", "low", "medium", "high"],
+        },
         "x-grafy-enum-labels": {
             "default": "Default",
+            "none": "Off",
+            "minimal": "Minimal",
             "low": "Low",
             "medium": "Medium",
             "high": "High",
+            "xhigh": "XHigh",
+            "max": "Max",
         },
     }
     assert properties["timeout_ms"]["x-grafy-advanced"] is True
@@ -374,8 +382,8 @@ def test_config_rejects_unsafe_base_urls(base_url: str) -> None:
         validate_openai_base_url(base_url)
 
 
-@pytest.mark.parametrize("effort", ["none", "minimal", "xhigh", "off", ""])
-def test_config_rejects_a_reasoning_level_gateways_disagree_on(effort: str) -> None:
+@pytest.mark.parametrize("effort", ["off", "ultra", ""])
+def test_config_rejects_unknown_reasoning_levels(effort: str) -> None:
     with pytest.raises(ValidationError):
         VisionLlmOcrConfig.model_validate({"reasoning_effort": effort})
 
@@ -530,7 +538,9 @@ async def test_blank_prompts_omit_text_parts(monkeypatch: pytest.MonkeyPatch) ->
     assert _as_object_dict(parts[0])["type"] == "image_url"
 
 
-@pytest.mark.parametrize("effort", ["low", "medium", "high"])
+@pytest.mark.parametrize(
+    "effort", ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+)
 async def test_a_chosen_reasoning_level_goes_on_the_request(
     monkeypatch: pytest.MonkeyPatch, effort: ReasoningEffortLevel
 ) -> None:
@@ -909,3 +919,22 @@ def test_document_ocr_pack_includes_the_vision_provider() -> None:
     )
     assert described.provider_count == 3
     assert described.operator_count == 3
+
+
+async def test_openrouter_disables_reasoning_in_ocr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = RequestRecorder(completion_response())
+    provider = _provider(monkeypatch, recorder)
+
+    await provider.process(
+        document=_image(b"png", "image/png"),
+        config=VisionLlmOcrConfig(reasoning_effort="none"),
+        api_key=SecretStr(API_KEY),
+        workspace_id=WORKSPACE_ID,
+        base_url="https://openrouter.ai/api/v1",
+    )
+
+    payload = _payload(recorder.requests[0])
+    assert payload["reasoning"] == {"effort": "none"}
+    assert "reasoning_effort" not in payload

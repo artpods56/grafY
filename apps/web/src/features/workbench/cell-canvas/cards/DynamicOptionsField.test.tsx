@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NodeFieldOptions } from "@/lib/api/contract";
 
 import type { ScalarSchemaField } from "../../config-ui/config-schema";
-import { clearFieldOptionCache } from "./dynamic-field-options";
+import { clearFieldOptionCache } from "../../config-ui/field-option-cache";
 import { DynamicOptionsField } from "./DynamicOptionsField";
 
 const MODEL_FIELD: ScalarSchemaField = {
