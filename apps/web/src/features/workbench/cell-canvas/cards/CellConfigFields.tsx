@@ -31,6 +31,7 @@ import {
   type SchemaField,
   type StringListSchemaField,
 } from "../../config-ui/config-schema";
+import type { FieldOptionsSource } from "../../config-ui/field-option-cache";
 import { configControlKind } from "../../config-ui/field-footprints";
 import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
 import { CommitOnBlur } from "../../config-ui/CommitOnBlur";
@@ -70,11 +71,9 @@ import {
   unionFieldState,
   type ShelfPlacement,
 } from "../cell-config-plan";
-import type {
-  CellConfigFieldSpec,
-  CellFieldOptionsSource,
-} from "../cell-contracts";
+import type { CellConfigFieldSpec } from "../cell-contracts";
 
+import { useDependentFields } from "../../config-ui/useDependentFields";
 import { DynamicOptionsField } from "./DynamicOptionsField";
 import { TextareaFieldModal } from "./TextareaFieldModal";
 
@@ -518,7 +517,7 @@ interface FieldContext {
   sections?: Readonly<Record<string, boolean>>;
   connectedPorts?: ConnectedInputPortMap;
   /** Set on the one card that can ask its own family for choices. */
-  fieldOptions?: CellFieldOptionsSource;
+  fieldOptions?: FieldOptionsSource;
   /** Operator id for card-level helpers such as decision column auto-fill. */
   operatorId?: string;
   /** Upstream table sources keyed by input port name for column pickers. */
@@ -879,7 +878,7 @@ function ScalarControl({
   onChange: (value: unknown) => void;
   readOnly: boolean;
   issue?: string;
-  fieldOptions?: CellFieldOptionsSource;
+  fieldOptions?: FieldOptionsSource;
   context: FieldContext;
   /** A control for the right end of the label row (promote to a port). */
   labelAction?: React.ReactNode;
@@ -1072,7 +1071,7 @@ function ScalarControl({
     ) {
       options.push({
         value: String(saved),
-        label: `Saved value: ${String(saved)}`,
+        label: `Saved value: ${enumOptionLabel(field, saved)}`,
         disabled: true,
       });
     }
@@ -2317,7 +2316,7 @@ export interface CellConfigBandProps {
   sections?: Readonly<Record<string, boolean>>;
   connectedPorts?: ConnectedInputPortMap;
   /** Unset on a surface whose fields have no family to ask for choices. */
-  fieldOptions?: CellFieldOptionsSource;
+  fieldOptions?: FieldOptionsSource;
   /** Operator id for card-level config helpers (e.g. decision column auto-fill). */
   operatorId?: string;
   /** Upstream table sources keyed by input port name for column pickers. */
@@ -2383,6 +2382,12 @@ export function CellConfigBand({
     }
     return map;
   }, [fields]);
+  const dependent = useDependentFields(
+    fields.flatMap((entry) => (entry.schemaField ? [entry.schemaField] : [])),
+    currentConfig,
+    fieldOptions,
+    onChange,
+  );
   const context: FieldContext = {
     sections,
     connectedPorts,
@@ -2439,7 +2444,8 @@ export function CellConfigBand({
         </span>
       );
     } else if (field.schemaField) {
-      const schemaField = field.schemaField;
+      const schemaField = dependent.resolve(field.schemaField);
+      if (!schemaField) return null;
       if (
         schemaField.type === "object-list" &&
         schemaField.widget === "schema-fields"
@@ -2461,7 +2467,7 @@ export function CellConfigBand({
         control = (
           <CommitOnBlur
             value={field.rawValue}
-            onChange={onChange && ((next) => onChange(field.id, next))}
+            onChange={onChange && ((next) => dependent.change(field.id, next))}
           >
             {(value, change) => (
               <SchemaFieldControl
@@ -2481,7 +2487,7 @@ export function CellConfigBand({
       control = (
         <CommitOnBlur
           value={field.value}
-          onChange={onChange && ((next) => onChange(field.id, next))}
+          onChange={onChange && ((next) => dependent.change(field.id, next))}
         >
           {(value, change) => (
             <PlainFieldControl

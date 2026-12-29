@@ -3668,6 +3668,15 @@ export interface components {
             /** Row Index */
             readonly row_index: number;
         };
+        /** DependentChoicesResponse */
+        readonly DependentChoicesResponse: {
+            /** Default Label */
+            readonly default_label?: string | null;
+            /** Field */
+            readonly field: string;
+            /** Values */
+            readonly values: readonly string[];
+        };
         /** DiffAddedRegion */
         readonly DiffAddedRegion: {
             /** Index */
@@ -5226,6 +5235,8 @@ export interface components {
         };
         /** NodeFieldOptionResponse */
         readonly NodeFieldOptionResponse: {
+            /** Dependent Choices */
+            readonly dependent_choices?: readonly components["schemas"]["DependentChoicesResponse"][];
             /** Label */
             readonly label?: string | null;
             /** Value */

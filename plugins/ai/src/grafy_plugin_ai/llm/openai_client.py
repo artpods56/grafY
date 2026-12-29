@@ -3,6 +3,7 @@
 import json
 import os
 from collections.abc import Mapping
+from dataclasses import dataclass
 from ipaddress import ip_address
 from typing import cast
 
@@ -20,6 +21,8 @@ from grafy_core.nodes.field_options import (
     FieldOptionsResult,
     FieldOptionsStatus,
 )
+
+from grafy_plugin_ai.llm.reasoning import is_openrouter, reasoning_choices
 
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 MAX_PROVIDER_MODELS = 2_000
@@ -161,14 +164,21 @@ def _supports_image_input(item: dict[str, object]) -> bool | None:
     return False
 
 
-def _extract_model_entries(body: object) -> list[tuple[str, float, bool | None]]:
+@dataclass(frozen=True, slots=True)
+class _ModelEntry:
+    option: FieldOption
+    created: float
+    image_input: bool | None
+
+
+def _extract_model_entries(body: object, *, openrouter: bool) -> list[_ModelEntry]:
     if not isinstance(body, dict):
         return []
     raw_models = cast(dict[str, object], body).get("data")
     if not isinstance(raw_models, list):
         return []
     seen: set[str] = set()
-    entries: list[tuple[str, float, bool | None]] = []
+    entries: list[_ModelEntry] = []
     for item in cast(list[object], raw_models):
         if not isinstance(item, dict):
             continue
@@ -187,7 +197,11 @@ def _extract_model_entries(body: object) -> list[tuple[str, float, bool | None]]
             and not isinstance(raw_created, bool)
             else 0.0
         )
-        entries.append((cleaned, created, _supports_image_input(item_map)))
+        option = FieldOption(
+            cleaned,
+            dependent_choices=reasoning_choices(item_map, openrouter=openrouter),
+        )
+        entries.append(_ModelEntry(option, created, _supports_image_input(item_map)))
     return entries
 
 
@@ -259,19 +273,21 @@ async def list_openai_compatible_models(
             message="Provider returned an unreadable model list.",
         )
 
-    entries = _extract_model_entries(parsed)
-    filtered = [entry for entry in entries if not _is_non_chat_model(entry[0])]
+    entries = _extract_model_entries(parsed, openrouter=is_openrouter(base_url))
+    filtered = [
+        entry for entry in entries if not _is_non_chat_model(entry.option.value)
+    ]
     candidates = filtered if filtered else entries
     if require_image_input:
-        vision_candidates = [entry for entry in candidates if entry[2] is True]
+        vision_candidates = [entry for entry in candidates if entry.image_input is True]
         if vision_candidates:
             candidates = vision_candidates
-    candidates.sort(key=lambda item: (-item[1], item[0].lower()))
+    candidates.sort(key=lambda item: (-item.created, item.option.value.lower()))
     total_count = len(candidates)
     limited = candidates[:max_models]
     return FieldOptionsResult(
         status=FieldOptionsStatus.OK,
-        options=tuple(FieldOption(value=model_id) for model_id, _, _ in limited),
+        options=tuple(item.option for item in limited),
         total_count=total_count,
         truncated=total_count > len(limited),
     )

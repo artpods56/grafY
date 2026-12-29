@@ -40,6 +40,8 @@ import {
   type SchemaField,
   type StringListSchemaField,
 } from "../../config-ui/config-schema";
+import type { FieldOptionsSource } from "../../config-ui/field-option-cache";
+import { useDependentFields } from "../../config-ui/useDependentFields";
 import { operatorFields } from "../../config-ui/operator-fields";
 import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
 import { CommitOnBlur } from "../../config-ui/CommitOnBlur";
@@ -116,6 +118,7 @@ export interface NodeConfigPaneProps {
   readonly servicePortPrompts?: Readonly<Record<string, ServicePortPrompt>>;
   readonly onPickServiceEngine?: (portName: string) => void;
 
+  readonly fieldOptions?: FieldOptionsSource;
   readonly vaultCredentials?: readonly CellSecretInputSpec[];
 
   readonly outputStates?: Readonly<Record<string, NodeConfigOutputState>>;
@@ -519,11 +522,22 @@ interface SettingControlProps {
   onChange: (value: unknown) => void;
 }
 
-function enumOptions(field: SchemaField): SelectOption[] {
+function enumOptions(field: SchemaField, saved?: unknown): SelectOption[] {
   const options: SelectOption[] = (field.enumValues ?? []).map((value) => ({
     value: String(value),
     label: field.enumLabels?.[String(value)] ?? String(value),
   }));
+  if (
+    field.enumFromOption &&
+    typeof saved === "string" &&
+    !field.enumValues?.includes(saved)
+  ) {
+    options.unshift({
+      value: saved,
+      label: `Saved value: ${field.enumLabels?.[saved] ?? saved}`,
+      disabled: true,
+    });
+  }
   return field.nullable ? [{ value: "", label: "None" }, ...options] : options;
 }
 
@@ -1231,7 +1245,7 @@ function NestedFieldRow({
             size="md"
             block
             value={value == null ? (field.nullable ? "" : null) : String(value)}
-            options={enumOptions(field)}
+            options={enumOptions(field, value)}
             placeholder="Choose…"
             disabled={disabled}
             onValueChange={(next) => onChange(enumValueFor(field, next))}
@@ -1735,7 +1749,7 @@ function SettingRow({
             size="md"
             block
             value={value == null ? (field.nullable ? "" : null) : String(value)}
-            options={enumOptions(field)}
+            options={enumOptions(field, value)}
             placeholder="Choose…"
             disabled={disabled}
             onValueChange={(next) => onChange(enumValueFor(field, next))}
@@ -2230,7 +2244,7 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
   const hosted = usePaneChrome(slots);
 
   const inputs = spec.inputs.filter((port) => !port.config_field);
-  const fields = React.useMemo(
+  const visible = React.useMemo(
     () =>
       visibleSchemaFields(operatorFields(spec, connectedConfigPorts, "pane"), {
         config,
@@ -2238,6 +2252,15 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
       }),
     [spec, config, connectedConfigPorts],
   );
+  const dependent = useDependentFields(
+    visible,
+    config,
+    props.fieldOptions,
+    canEdit ? onConfigChange : undefined,
+  );
+  const fields = visible
+    .map(dependent.resolve)
+    .filter((field) => field !== null);
   const basicFields = fields.filter((field) => !field.advanced);
   const advancedFields = fields.filter((field) => field.advanced);
   const credentials = vaultCredentials ?? [];
@@ -2276,7 +2299,7 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
           portTableSources={portTableSources}
           tableColumnScope={tableColumnScope}
           connectedConfigPorts={connectedConfigPorts}
-          onChange={(value) => onConfigChange(field.name, value)}
+          onChange={(value) => dependent.change(field.name, value)}
         />
       );
     }
@@ -2284,7 +2307,7 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
       <CommitOnBlur
         key={field.name}
         value={currentValue}
-        onChange={(value) => onConfigChange(field.name, value)}
+        onChange={(value) => dependent.change(field.name, value)}
       >
         {(value, change) => (
           <SettingRow

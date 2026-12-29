@@ -25,6 +25,7 @@ from grafy_core.domain.graph_documents import (
 )
 from grafy_core.kernel.project import CanvasDocument
 from grafy_core.nodes.field_options import (
+    DependentChoices,
     FieldOption,
     FieldOptionsResult,
     FieldOptionsStatus,
@@ -312,8 +313,20 @@ def test_redact_secrets_handles_case_percent_encoding_labels_messages_and_short_
             FieldOption(value="Server-Key-Upper"),
             FieldOption(value="encoded-server%2Dkey"),
             FieldOption(value="label-leak", label="uses SERVER-KEY"),
+            FieldOption(
+                value="choice-leak",
+                dependent_choices=(DependentChoices("setting", ("server-key",)),),
+            ),
+            FieldOption(
+                value="default-leak",
+                dependent_choices=(DependentChoices("setting", (), "SERVER-KEY"),),
+            ),
+            FieldOption(
+                value="field-leak",
+                dependent_choices=(DependentChoices("server%2Dkey", ()),),
+            ),
         ),
-        total_count=4,
+        total_count=7,
         truncated=False,
         message="failed for Server-Key",
     )

@@ -1,47 +1,87 @@
-"""How much an OpenAI-compatible model may think before it answers.
+"""Model discovery and Chat Completions agree on the meaning of each level."""
 
-Chat Completions carries this as the `reasoning_effort` parameter. It is a
-reasoning-model-only knob: a plain model rejects it outright, so the choice
-carries an explicit "send nothing" option rather than a null level.
-"""
+from collections.abc import Mapping
+from typing import Final, Literal, TypedDict, cast, get_args
+from urllib.parse import urlsplit
 
-from typing import Final, Literal
+from grafy_core.nodes.field_options import DependentChoices
 
-__all__ = [
-    "REASONING_EFFORT_LABELS",
-    "ReasoningEffortChoice",
-    "ReasoningEffortLevel",
-    "reasoning_effort_param",
+ReasoningEffortLevel = Literal[
+    "none", "minimal", "low", "medium", "high", "xhigh", "max"
 ]
+ReasoningEffortChoice = Literal["default", ReasoningEffortLevel]
 
-#: The levels every reasoning-capable OpenAI-compatible gateway accepts.
-#: OpenAI's wider set (`none`, `minimal`, `xhigh`, `max`) is deliberately absent:
-#: gateways disagree about those and an unsupported one is an HTTP 400.
-ReasoningEffortLevel = Literal["low", "medium", "high"]
-
-#: A configured level, or `default` to leave the parameter off the request. This
-#: stays one flat `Literal` on purpose: a union of two of them makes Pydantic emit
-#: an `anyOf` of a `const` and an `enum`, which no config control reads as a choice.
-ReasoningEffortChoice = Literal["default", "low", "medium", "high"]
-
-#: Segment captions for the config control, in the order it shows them.
 REASONING_EFFORT_LABELS: Final = {
     "default": "Default",
+    "none": "Off",
+    "minimal": "Minimal",
     "low": "Low",
     "medium": "Medium",
     "high": "High",
+    "xhigh": "XHigh",
+    "max": "Max",
 }
+REASONING_OPTIONS: Final = ("model", ("default", "low", "medium", "high"))
+_LEVELS: Final = get_args(ReasoningEffortLevel)
 
 
-def reasoning_effort_param(
-    effort: ReasoningEffortChoice,
-) -> ReasoningEffortLevel | None:
-    """The level to put on the request, or `None` to name no level at all.
+def is_openrouter(url: str) -> bool:
+    return urlsplit(url).hostname == "openrouter.ai"
 
-    `default` must send nothing rather than a null: non-reasoning models reject
-    the parameter in either form, and saved graphs predating it stay byte-identical.
-    """
+
+def reasoning_choices(
+    model: Mapping[str, object], *, openrouter: bool
+) -> tuple[DependentChoices, ...]:
+    """Distinguish an unknown catalogue from a known lack of effort selection."""
+
+    raw = model.get("reasoning")
+    if not isinstance(raw, dict):
+        if not openrouter or "reasoning" in model:
+            return ()
+        # Dynamic routers may accept reasoning without naming an effort set.
+        parameters = model.get("supported_parameters")
+        if isinstance(parameters, list) and (
+            "reasoning" in parameters or "reasoning_effort" in parameters
+        ):
+            return ()
+        return (DependentChoices("reasoning_effort", ()),)
+    info = cast(dict[str, object], raw)
+    # OpenRouter specifies null for all efforts, omission for no effort selector.
+    supported = info.get("supported_efforts", [])
+    if supported is None:
+        supported = _LEVELS
+    elif not isinstance(supported, list):
+        return ()
+    elif any(not isinstance(level, str) for level in cast(list[object], supported)):
+        return ()
+    mandatory = info.get("mandatory") is True
+    values = tuple(
+        level
+        for level in _LEVELS
+        if level in supported and not (level == "none" and mandatory)
+    )
+    default = info.get("default_effort")
+    enabled = info.get("default_enabled")
+    label = None
+    if not mandatory and (enabled is False or default == "none"):
+        label = "Off"
+    elif isinstance(default, str) and default in values:
+        label = REASONING_EFFORT_LABELS[default]
+    elif enabled is True or mandatory:
+        label = "On"
+    return (DependentChoices("reasoning_effort", values, label),)
+
+
+class ReasoningParams(TypedDict, total=False):
+    reasoning_effort: ReasoningEffortLevel
+    extra_body: dict[str, object]
+
+
+def reasoning_params(effort: ReasoningEffortChoice, endpoint: str) -> ReasoningParams:
+    """Default omits both parameters. Off explicitly requests no reasoning."""
 
     if effort == "default":
-        return None
-    return effort
+        return {}
+    if is_openrouter(endpoint):
+        return {"extra_body": {"reasoning": {"effort": effort}}}
+    return {"reasoning_effort": effort}

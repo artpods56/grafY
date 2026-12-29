@@ -28,9 +28,7 @@ from openai import (
     AsyncOpenAI,
     ContentFilterFinishReasonError,
     LengthFinishReasonError,
-    Omit,
     OpenAIError,
-    omit,
 )
 from openai.types.chat import (
     ChatCompletionContentPartImageParam,
@@ -69,7 +67,7 @@ from grafy_plugin_ai.llm.openai_client import (
     safe_default_headers,
     vision_status_guidance,
 )
-from grafy_plugin_ai.llm.reasoning import ReasoningEffortLevel, reasoning_effort_param
+from grafy_plugin_ai.llm.reasoning import reasoning_params
 
 # What a failure names as the provider: the key's provider kind.
 _PROVIDER: Final = "openai_compatible"
@@ -419,12 +417,7 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
             crop_count=expected_count,
         )
 
-        # A level the author did not choose stays off the request. Both calls take
-        # it as a named parameter, so the SDK's "not given" sentinel is what omits
-        # it: a null there would reach the body, and a model that cannot reason
-        # rejects the parameter in either form.
-        level = reasoning_effort_param(config.reasoning_effort)
-        effort: ReasoningEffortLevel | Omit = omit if level is None else level
+        reasoning = reasoning_params(config.reasoning_effort, endpoint)
 
         async def send(*, with_schema: bool):
             if with_schema:
@@ -433,7 +426,7 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
                     messages=messages,
                     temperature=config.temperature,
                     max_completion_tokens=config.max_completion_tokens,
-                    reasoning_effort=effort,
+                    **reasoning,
                     response_format=_SheetReadingsResponse,
                 )
             return await client.chat.completions.with_raw_response.create(
@@ -441,7 +434,7 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
                 messages=messages,
                 temperature=config.temperature,
                 max_completion_tokens=config.max_completion_tokens,
-                reasoning_effort=effort,
+                **reasoning,
             )
 
         try:

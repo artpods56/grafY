@@ -3365,6 +3365,39 @@
         "title": "DeleteTableRowOp",
         "type": "object"
       },
+      "DependentChoicesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "default_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Label"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "field",
+          "values"
+        ],
+        "title": "DependentChoicesResponse",
+        "type": "object"
+      },
       "DiffAddedRegion": {
         "additionalProperties": false,
         "properties": {
@@ -7958,6 +7991,13 @@
       "NodeFieldOptionResponse": {
         "additionalProperties": false,
         "properties": {
+          "dependent_choices": {
+            "items": {
+              "$ref": "#/components/schemas/DependentChoicesResponse"
+            },
+            "title": "Dependent Choices",
+            "type": "array"
+          },
           "label": {
             "anyOf": [
               {

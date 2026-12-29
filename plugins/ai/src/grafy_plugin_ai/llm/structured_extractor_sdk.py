@@ -24,9 +24,6 @@ from openai.types.chat import (
     ChatCompletionSystemMessageParam,
     ChatCompletionUserMessageParam,
 )
-from openai.types.chat.completion_create_params import (
-    CompletionCreateParamsNonStreaming,
-)
 from openai.types.shared_params import ResponseFormatJSONSchema
 from pydantic import SecretStr
 
@@ -63,7 +60,7 @@ from grafy_plugin_ai.llm.openai_client import (
     egress_rejection,
     safe_default_headers,
 )
-from grafy_plugin_ai.llm.reasoning import reasoning_effort_param
+from grafy_plugin_ai.llm.reasoning import reasoning_params
 from grafy_plugin_ai.llm.structured_extractor import (
     LlmStructuredExtractorConfig,
     LlmStructuredExtractorProvider,
@@ -354,16 +351,6 @@ class LlmStructuredExtractorSdkProvider(LlmStructuredExtractorProvider):
                 "strict": config.strict_schema,
             },
         }
-        completion_request: CompletionCreateParamsNonStreaming = {
-            "model": config.model,
-            "messages": messages,
-            "temperature": config.temperature,
-            "max_completion_tokens": config.max_completion_tokens,
-            "response_format": response_format,
-        }
-        level = reasoning_effort_param(config.reasoning_effort)
-        if level is not None:
-            completion_request["reasoning_effort"] = level
         endpoint = f"{base_url}/chat/completions"
         api_key_value = api_key.get_secret_value()
         try:
@@ -394,7 +381,12 @@ class LlmStructuredExtractorSdkProvider(LlmStructuredExtractorProvider):
                         active_node_context(), "Calling structured extractor…"
                     )
                     completion = await client.chat.completions.create(
-                        **completion_request
+                        model=config.model,
+                        messages=messages,
+                        temperature=config.temperature,
+                        max_completion_tokens=config.max_completion_tokens,
+                        response_format=response_format,
+                        **reasoning_params(config.reasoning_effort, endpoint),
                     )
         except APITimeoutError:
             code, detail = provider_unreachable_failure(_PROVIDER)

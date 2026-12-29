@@ -13,16 +13,25 @@ from grafy_core.nodes.field_options import (
 )
 from grafy_core.plugins import NodeRegistration
 from grafy_core.ports.node_secrets import ResolvedNodeSecret
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class NodeFieldApiModel(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
 
+class DependentChoicesResponse(NodeFieldApiModel):
+    field: str
+    values: list[str]
+    default_label: str | None = None
+
+
 class NodeFieldOptionResponse(NodeFieldApiModel):
     value: str
     label: str | None = None
+    dependent_choices: list[DependentChoicesResponse] = Field(
+        default_factory=list, exclude_if=lambda choices: not choices
+    )
 
 
 class NodeFieldOptionsResponse(NodeFieldApiModel):
@@ -40,7 +49,7 @@ class NodeFieldOptionsResponse(NodeFieldApiModel):
         return cls(
             status=result.status,
             options=[
-                NodeFieldOptionResponse(value=option.value, label=option.label)
+                NodeFieldOptionResponse.model_validate(option, from_attributes=True)
                 for option in result.options
             ],
             total_count=result.total_count,

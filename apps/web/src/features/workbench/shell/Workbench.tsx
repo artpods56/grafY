@@ -8,6 +8,7 @@ import {
 import useSWR, { useSWRConfig } from "swr";
 import * as stylex from "@stylexjs/stylex";
 
+import { ConfigNoticeContext } from "../config-ui/useDependentFields";
 import { ConfigDraftTrackerContext } from "../config-ui/CommitOnBlur";
 import { useServiceEnginePrompt } from "./use-service-engine-prompt";
 import {
@@ -2184,7 +2185,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   return (
     <NodeProgressContext.Provider value={progressSource}>
       <ConfigDraftTrackerContext.Provider value={reportTextDraft}>
-        {layout}
+        <ConfigNoticeContext.Provider value={showToast}>
+          {layout}
+        </ConfigNoticeContext.Provider>
       </ConfigDraftTrackerContext.Provider>
     </NodeProgressContext.Provider>
   );

@@ -61,6 +61,21 @@ async def catalog(tmp_path: Path) -> AsyncIterator[Catalog]:
 
     def provider(request: httpx.Request) -> httpx.Response:
         seen.append(request)
+        if request.url.host == "openrouter.ai":
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": "vision",
+                            "reasoning": {
+                                "supported_efforts": ["low", "none"],
+                                "default_enabled": False,
+                            },
+                        }
+                    ]
+                },
+            )
         return httpx.Response(
             200,
             json={"data": [{"id": "public-model"}, {"id": f"echo-{PROVIDER_KEY}"}]},
@@ -487,3 +502,23 @@ async def test_candidate_catalog_omits_models_that_echo_the_key(
     assert len(catalog.seen) == 1
     assert catalog.seen[-1].url == httpx.URL(f"{ENDPOINT}/models")
     assert catalog.seen[-1].headers["Authorization"] == f"Bearer {PROVIDER_KEY}"
+
+
+async def test_catalogue_exposes_dependent_choices_to_sdk_clients(
+    catalog: Catalog,
+) -> None:
+    candidate = wire.VerifyCandidateCredentialRequest(
+        provider_kind="openai_compatible",
+        value=PROVIDER_KEY,
+        config={"base_url": "https://openrouter.ai/api/v1"},
+    )
+
+    result = catalog.api.credentials.list_candidate_credential_field_options(
+        workspace_id=WORKSPACE_ID, field_name="model", body=candidate
+    )
+
+    choices = result.data.options[0].dependent_choices
+    assert len(choices) == 1
+    assert choices[0].field == "reasoning_effort"
+    assert choices[0].values == ["none", "low"]
+    assert choices[0].default_label == "Off"

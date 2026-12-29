@@ -4,9 +4,12 @@ import type { NodeFieldOptions } from "@/lib/api/contract";
 
 import {
   cachedFieldOptions,
+  rememberFieldOptions,
+  loadOptions,
+} from "../../config-ui/field-option-cache";
+import {
   fieldOptionCacheScope,
   filterFieldOptions,
-  rememberFieldOptions,
 } from "./dynamic-field-options";
 
 const LISTING: NodeFieldOptions = {
@@ -35,6 +38,31 @@ describe("fieldOptionCacheScope", () => {
       ...overrides,
     };
   }
+
+  it("invalidates metadata after editing the same credential", () => {
+    const original = slot();
+    const before = fieldOptionCacheScope("node", [
+      {
+        ...original,
+        vault: {
+          ...original.vault,
+          credentials: [{ id: "cred-1", updated_at: "before" }],
+        },
+      },
+    ]);
+
+    const after = fieldOptionCacheScope("node", [
+      {
+        ...original,
+        vault: {
+          ...original.vault,
+          credentials: [{ id: "cred-1", updated_at: "after" }],
+        },
+      },
+    ]);
+
+    expect(after).not.toEqual(before);
+  });
 
   it("names the card, its binding, and the key that binding holds", () => {
     expect(fieldOptionCacheScope("node-1", [slot()])).toBe(
@@ -114,4 +142,31 @@ describe("filterFieldOptions", () => {
 
     expect(result).toEqual(options);
   });
+});
+
+it("keeps the latest complete listing when a previous picker response arrives late", async () => {
+  const old = Promise.withResolvers<NodeFieldOptions>();
+  const first = loadOptions("overlap", () => old.promise, false, true);
+  const latest = await loadOptions("overlap", async () => LISTING, true, true);
+
+  old.resolve({ ...LISTING, options: [] });
+  await first;
+
+  expect(cachedFieldOptions("overlap")).toBe(latest);
+});
+
+it("keeps a full discovery request alive when a curated picker opens", async () => {
+  const full = Promise.withResolvers<NodeFieldOptions>();
+  const request = loadOptions("curated", () => full.promise, true, false);
+
+  await loadOptions(
+    "curated",
+    async () => ({ ...LISTING, curated: true, options: [] }),
+    false,
+    true,
+  );
+  full.resolve(LISTING);
+  await request;
+
+  expect(cachedFieldOptions("curated")).toBe(LISTING);
 });

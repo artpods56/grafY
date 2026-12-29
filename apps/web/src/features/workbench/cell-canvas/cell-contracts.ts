@@ -331,19 +331,6 @@ export interface CellSecretInputSpec {
   };
 }
 
-/**
- * The choices one card's config fields can offer, listed against what that card
- * currently holds.
- *
- * `scope` stands for the card's secret slots: bind a different key and it
- * changes, and every listing cached under the old one is dropped.
- */
-export interface CellFieldOptionsSource {
-  scope: string;
-  refreshOnOpen?: boolean;
-  list: (fieldName: string, includeAll: boolean) => Promise<NodeFieldOptions>;
-}
-
 /** Lists one card's field choices, for the card that holds them. */
 export type CellFieldOptionsLister = (
   cardId: string,

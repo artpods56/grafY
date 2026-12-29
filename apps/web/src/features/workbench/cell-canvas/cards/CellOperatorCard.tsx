@@ -54,6 +54,7 @@ import {
   MenuTrigger,
 } from "@/components/ui/menu";
 import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
+import type { FieldOptionsSource } from "../../config-ui/field-option-cache";
 import { ConfigDraftTrackerContext } from "@/features/workbench/config-ui/CommitOnBlur";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -71,7 +72,6 @@ import {
 import type {
   CellExecutionAppendixOutput,
   CellFieldOptionsLister,
-  CellFieldOptionsSource,
   CellInstancePlugGroup,
   CellInstancePlugItem,
   CellResizeEdge,
@@ -2228,7 +2228,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
     ({ vault }) =>
       vault === undefined || vault.status.shared_binding_mode === "credential",
   );
-  const fieldOptions: CellFieldOptionsSource | undefined = React.useMemo(
+  const fieldOptions: FieldOptionsSource | undefined = React.useMemo(
     () =>
       onListFieldOptions
         ? {

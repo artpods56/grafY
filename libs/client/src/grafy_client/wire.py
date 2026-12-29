@@ -692,6 +692,13 @@ class DeleteTableRowOp(BaseModel):
     row_index: Annotated[int, Field(ge=0.0)]
 
 
+class DependentChoicesResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    default_label: str | None = None
+    field: str
+    values: list[str]
+
+
 class DiffAddedRegion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     index: int
@@ -1606,6 +1613,7 @@ class NodeDuplicate(BaseModel):
 
 class NodeFieldOptionResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    dependent_choices: list[DependentChoicesResponse] = Field(default_factory=list)
     label: str | None = None
     value: str
 

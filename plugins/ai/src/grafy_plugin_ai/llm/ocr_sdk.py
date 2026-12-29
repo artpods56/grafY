@@ -31,9 +31,6 @@ from openai.types.chat import (
     ChatCompletionSystemMessageParam,
     ChatCompletionUserMessageParam,
 )
-from openai.types.chat.completion_create_params import (
-    CompletionCreateParamsNonStreaming,
-)
 from pydantic import SecretStr
 
 from grafy_plugin_ai.llm.completion_response import (
@@ -56,7 +53,7 @@ from grafy_plugin_ai.llm.openai_client import (
     safe_default_headers,
     vision_status_guidance,
 )
-from grafy_plugin_ai.llm.reasoning import reasoning_effort_param
+from grafy_plugin_ai.llm.reasoning import reasoning_params
 
 # What a failure names as the provider: the key's provider kind.
 _PROVIDER: Final = "openai_compatible"
@@ -154,15 +151,7 @@ class VisionLlmOcrSdkProvider(VisionLlmOcrProvider):
             content_type=mime,
             detail=config.model,
         )
-        request: CompletionCreateParamsNonStreaming = {
-            "model": config.model,
-            "messages": _messages(config, data_url(mime, payload_bytes)),
-            "temperature": config.temperature,
-            "max_completion_tokens": config.max_completion_tokens,
-        }
-        level = reasoning_effort_param(config.reasoning_effort)
-        if level is not None:
-            request["reasoning_effort"] = level
+        messages = _messages(config, data_url(mime, payload_bytes))
         endpoint = f"{base_url}/chat/completions"
         api_key_value = api_key.get_secret_value()
 
@@ -193,7 +182,13 @@ class VisionLlmOcrSdkProvider(VisionLlmOcrProvider):
                     await emit_node_progress(
                         active_node_context(), "Calling Vision LLM OCR…"
                     )
-                    completion = await client.chat.completions.create(**request)
+                    completion = await client.chat.completions.create(
+                        model=config.model,
+                        messages=messages,
+                        temperature=config.temperature,
+                        max_completion_tokens=config.max_completion_tokens,
+                        **reasoning_params(config.reasoning_effort, endpoint),
+                    )
         except APITimeoutError:
             code, detail = provider_unreachable_failure(_PROVIDER)
             raise VisionLlmOcrProviderError(
