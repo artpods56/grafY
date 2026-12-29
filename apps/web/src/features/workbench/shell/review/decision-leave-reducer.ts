@@ -51,7 +51,6 @@ export type LeaveIntent =
       readonly nodeId: string;
       readonly port: string;
       readonly filter?: ReviewFilter;
-      readonly edit?: boolean;
       readonly index?: number;
       readonly compare?: string;
       readonly history?: string;

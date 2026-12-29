@@ -20,7 +20,6 @@ import type { FreshnessPane } from "../run/run-freshness-model";
 
 export interface OpenReviewOptions {
   readonly filter?: ReviewFilter;
-  readonly edit?: boolean;
   readonly index?: number;
   /** `previous` or a history entry: open in Compare (§7.6). */
   readonly compare?: string;
@@ -90,11 +89,6 @@ export interface StageChromeActions {
     stepId: string,
     output: { readonly port: string },
   ) => void;
-  readonly openOutputToEditInReview: (
-    stepId: string,
-    port: string,
-    index: number,
-  ) => boolean;
   readonly openInStage: (ids: readonly string[]) => void;
   readonly leaveReview: () => void;
   readonly closeReview: () => void;
@@ -157,7 +151,6 @@ const NOOP_ACTIONS: StageChromeActions = {
   openReviewAt: () => {},
   openDecisionQueue: () => {},
   openOutputInStage: () => {},
-  openOutputToEditInReview: () => false,
   openInStage: () => {},
   leaveReview: () => {},
   closeReview: () => {},
@@ -189,8 +182,6 @@ export function createStageChromeStore(
     openDecisionQueue: (nodeId) => handlers.openDecisionQueue(nodeId),
     openOutputInStage: (stepId, output) =>
       handlers.openOutputInStage(stepId, output),
-    openOutputToEditInReview: (stepId, port, index) =>
-      handlers.openOutputToEditInReview(stepId, port, index),
     openInStage: (ids) => handlers.openInStage(ids),
     leaveReview: () => handlers.leaveReview(),
     closeReview: () => handlers.closeReview(),

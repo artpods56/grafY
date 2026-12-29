@@ -894,7 +894,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     onOutputPortClick: stageActions.openOutputInStage,
     revealCanvasCard: reveal,
     visibleCards: visibleGraph?.cards,
-    openReviewToEdit: stageActions.openOutputToEditInReview,
     onOpenInStage: stageActions.openInStage,
   });
   const {
