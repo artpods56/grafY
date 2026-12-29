@@ -431,8 +431,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     [],
   );
   const [reviewFilter, setReviewFilter] = React.useState<ReviewFilter>("all");
-  // Duplicate & Edit on an output card opens Review in the editor (§8.1).
-  const [reviewEdit, setReviewEdit] = React.useState(false);
   const stageOpen = stageSession.isOpen || emptyReviewOpen;
 
   // The last output reviewed in each Graph: where the mode switch returns.
@@ -543,7 +541,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
   const openReviewNow = React.useCallback(
     (nodeId: string, port: string, options: OpenReviewOptions = {}) => {
       setReviewFilter(options.filter ?? "all");
-      setReviewEdit(options.edit ?? false);
       setEmptyReviewGraph(null);
       openSequenceReview({
         nodeId,
@@ -562,7 +559,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
         nodeId,
         port,
         filter: options.filter,
-        edit: options.edit,
         index: options.index,
         compare: options.compare,
         history: options.history,
@@ -625,14 +621,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       openDecisionQueue,
       openReviewAt,
     ],
-  );
-  const openOutputToEditInReview = React.useCallback(
-    (stepId: string, port: string, index: number) => {
-      if (!isReviewable(stepId, port)) return false;
-      openReviewAt(stepId, port, { edit: true, index });
-      return true;
-    },
-    [isReviewable, openReviewAt],
   );
   const closeReview = React.useCallback(() => {
     setEmptyReviewGraph(null);
@@ -776,8 +764,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       closeReview();
       showStep(nodeId);
     },
-    initialEdit: !useMode && reviewEdit,
-    onInitialEditDone: () => setReviewEdit(false),
     canCheck: canEditProject,
     corrections: {
       document: authoredDocument,
@@ -1521,7 +1507,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
         case "openReview":
           openReviewNow(intent.nodeId, intent.port, {
             filter: intent.filter,
-            edit: intent.edit,
             index: intent.index,
             compare: intent.compare,
             history: intent.history,
@@ -1598,7 +1583,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       openReviewAt,
       openDecisionQueue,
       openOutputInStage,
-      openOutputToEditInReview,
       openInStage,
       leaveReview,
       closeReview,

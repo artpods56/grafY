@@ -215,10 +215,6 @@ export interface ReviewSessionInput {
   readonly corrections?: ReviewCorrectionsHost;
   /** Checked marks can be written (`edit_project`). */
   readonly canCheck?: boolean;
-  /** Opens straight in the editor (Duplicate & Edit on an output card). */
-  readonly initialEdit?: boolean;
-  /** The editor was opened (or could not be): `initialEdit` is spent. */
-  readonly onInitialEditDone?: () => void;
 }
 
 function thumbnailUrl(
@@ -1164,7 +1160,6 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
     !viewingHistory &&
     !ownIsCorrections &&
     currentReading !== null;
-  const canStartEdit = editable && host.canEdit && correctable && !host.offline;
   let editing: ReviewEditing | undefined;
   if (host && editable) {
     const canEdit = host.canEdit;
@@ -1184,15 +1179,6 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
       },
     };
   }
-
-  // Duplicate & Edit on an output card opens straight in the editor, once.
-  const initialEdit = input.initialEdit ?? false;
-  React.useEffect(() => {
-    // The live state: a new output resets to loading in an earlier effect.
-    if (!initialEdit || stateRef.current.phase.kind !== "reading") return;
-    if (canStartEdit) dispatch({ type: "edit" });
-    live.current.onInitialEditDone?.();
-  }, [canStartEdit, dispatch, initialEdit, state.phase.kind]);
 
   const correctionActions =
     host && step && currentItem >= 0

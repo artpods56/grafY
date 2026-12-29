@@ -151,8 +151,6 @@ export interface CanvasControllerInput {
   onOutputPortClick: NonNullable<CellCanvasProps["onOutputPortClick"]>;
   revealCanvasCard: (id: string) => void;
   visibleCards?: readonly PlacedCard[];
-  /** Opens Review in the editor at one item of a step's output (§8.1). */
-  openReviewToEdit?: (stepId: string, port: string, index: number) => boolean;
   /** Opens the held cards or steps in the Stage. */
   onOpenInStage?: (ids: readonly string[]) => void;
 }
@@ -217,7 +215,6 @@ export function useCanvasController({
   onOutputPortClick,
   revealCanvasCard,
   visibleCards,
-  openReviewToEdit,
   onOpenInStage,
 }: CanvasControllerInput) {
   const { authoredDocumentRef, applyAuthoringCommands } = authoring;
@@ -619,7 +616,6 @@ export function useCanvasController({
     setArtifactEditor,
     setInlineEditingCardId,
     duplicateArtifactCard,
-    openReviewToEdit,
   });
 
   const cleanup = useCanvasCleanup({

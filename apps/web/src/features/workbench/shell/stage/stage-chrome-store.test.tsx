@@ -118,7 +118,6 @@ function makeHandlers(
     openReviewAt: vi.fn(),
     openDecisionQueue: vi.fn(),
     openOutputInStage: vi.fn(),
-    openOutputToEditInReview: () => true,
     openInStage: vi.fn(),
     leaveReview: vi.fn(),
     closeReview: vi.fn(),
@@ -227,7 +226,6 @@ describe("createStageChromeStore (pure)", () => {
     const actionsRef = store.actions;
 
     store.actions.openOutputInStage("n1", { port: "out" });
-    expect(store.actions.openOutputToEditInReview("n1", "out", 0)).toBe(false);
 
     const preview = vi.fn();
     const firstLeave = vi.fn();
