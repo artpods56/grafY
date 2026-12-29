@@ -83,7 +83,7 @@ class ConnectionSpec(ToolModel):
 
 
 class OriginSpec(ToolModel):
-    """A stored artifact (or ordered list of them) fed straight into an input."""
+    """Feed stored artifacts through a source card, created automatically if omitted."""
 
     target: PortRef
     artifacts: list[ArtifactSpec] = Field(
@@ -269,7 +269,9 @@ async def author_graph(
     schema, port shapes and artifact types before anything is sent. The Graph is
     then written in one validated batch (add or replace) and, by default,
     checkpointed. Cards show artifacts on the canvas: give `artifacts` for a
-    standalone card or `follows` for a card that shows a node output. To change part
+    standalone card or `follows` for a card that shows a node output. An origin
+    with artifacts gets a source card automatically. Give `card` to select a
+    particular card. A list uses one card for the whole sequence. To change part
     of an existing Graph, use the canvas tools instead (add_nodes, connect, ...).
 
     Leave out `x` and `y`: a new Graph is laid out by its data flow on free canvas.
@@ -352,6 +354,10 @@ async def author_graph(
             for spec in [*nodes, *(cards or [])]
             if point(spec.x, spec.y) is None
         }
+        # Include implicit source cards in the same layout as the new nodes.
+        unpositioned.update(
+            card.id for card in contents.cards if card.id not in card_handles
+        )
         head = await client.projects.head(workspace_id, project_id)
         canvas = head.document
         written_id = graph_id or new_graph_id(canvas, graph_name or "")
@@ -404,6 +410,8 @@ async def apply_project_commands(
 ) -> dict[str, Any]:
     """Apply raw project commands as one batch, accepted or rejected as a whole.
 
+    For add_origin and update_origin, omit source_card_ids to have the SDK
+    supply the source card. Use the saved origin from get_project as expected_origin.
     Prefer the canvas tools; this is for a command none of them covers.
     """
     try:

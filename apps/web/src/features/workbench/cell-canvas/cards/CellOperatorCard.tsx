@@ -953,8 +953,7 @@ export function CellCardShell({
   const showHeaderActions =
     focused || (selected && !dragging && !passive) || menuOpen;
   const focusCard = !focused && onFocusCard ? onFocusCard : undefined;
-  const grab =
-    focused || card.originSource ? "auto" : dragging ? "grabbing" : "grab";
+  const grab = focused ? "auto" : dragging ? "grabbing" : "grab";
   const items: CellCardMenuItem[] = [];
   if (focusCard) {
     items.push({
@@ -1480,7 +1479,6 @@ function CellCardPort({
       )}
       <button
         type="button"
-        disabled={!!card.originSource}
         data-port-id={port.id}
         data-port-direction={port.direction}
         data-port-well={punched ? "punched" : undefined}

@@ -88,9 +88,9 @@ function expectWithin(
 
 /**
  * Which schema validates the layout each card kind writes back. A Graph's frame
- * and a direct input label have no stored size.
+ * follows its members and has none.
  */
-type SizedCardKind = Exclude<CellCardKind, "graph" | "origin">;
+type SizedCardKind = Exclude<CellCardKind, "graph">;
 
 const KIND_SCHEMA: Record<
   SizedCardKind,

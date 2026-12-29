@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import useSWR from "swr";
-import { getArtifactSourceNames } from "@/lib/api/artifacts";
 
 import {
   libraryFoldersApi,
@@ -10,6 +9,8 @@ import {
   type PlacedLibraryItem,
 } from "@/lib/api";
 
+import { getArtifactSourceNames } from "@/lib/api/artifacts";
+import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { artifactOriginConnections } from "../../artifacts/artifact-connections";
 import {
   ARTIFACT_CARD_EDGE_TYPE,
@@ -340,6 +341,15 @@ export function useCanvasScene({
       graphSemantics,
     ],
   );
+  const artifactOriginCanvasEdges = React.useMemo(
+    () =>
+      baseArtifactOriginEdges.map((edge) => ({
+        ...edge,
+        selected: selectedEdgeIdSet.has(edge.id),
+      })),
+    [baseArtifactOriginEdges, selectedEdgeIdSet],
+  );
+
   const canvasEdges = React.useMemo<WorkflowEdge[]>(
     () =>
       workflowCanvasEdges(
@@ -378,17 +388,17 @@ export function useCanvasScene({
     return items;
   }, [libraryTree]);
 
-  // Staged uploads and authored values can be used without a Library entry.
+  // Cards may hold staged uploads and authored values outside the Library.
   const unlistedIds = React.useMemo(() => {
     const ids = new Set<string>();
-    for (const edge of baseArtifactOriginEdges) {
-      for (const ref of edge.data.direct ?? []) {
+    for (const card of activeCardLayer.nodes) {
+      for (const ref of cardArtifactRefs(card.data.artifactRef)) {
         if (!libraryItemsByArtifactId.has(ref.artifact_id))
           ids.add(ref.artifact_id);
       }
     }
     return [...ids].sort();
-  }, [baseArtifactOriginEdges, libraryItemsByArtifactId]);
+  }, [activeCardLayer.nodes, libraryItemsByArtifactId]);
   const { data: sourceNamesByArtifactId } = useSWR(
     libraryTree && unlistedIds.length
       ? ["artifact-source-names", workspaceId, unlistedIds]
@@ -574,21 +584,6 @@ export function useCanvasScene({
     updateConfigPatch,
     workspaceId,
   ]);
-
-  const artifactOriginCanvasEdges = React.useMemo(() => {
-    const names = new Map<string, readonly string[]>();
-    for (const card of cellScene?.graph.cards ?? []) {
-      if (card.originSource)
-        names.set(card.originSource.pipeId, card.originSource.names);
-    }
-    return baseArtifactOriginEdges.map((edge) => ({
-      ...edge,
-      data: edge.data.direct
-        ? { ...edge.data, sourceNames: names.get(edge.id) }
-        : edge.data,
-      selected: selectedEdgeIdSet.has(edge.id),
-    }));
-  }, [baseArtifactOriginEdges, cellScene, selectedEdgeIdSet]);
 
   React.useLayoutEffect(() => {
     sceneCache.commit(cellScene);

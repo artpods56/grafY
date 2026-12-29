@@ -2912,6 +2912,29 @@ describe("artifact card pictures", () => {
     });
   });
 
+  it("names a source card and its list entries outside the Library", () => {
+    const { surfaceById } = buildWorkbenchCellScene({
+      workspaceId: "ws",
+      document: documentFromPresentation(pictures),
+      registry,
+      nodes: [sourceNode, targetNode],
+      nodeInstanceStates: {},
+      collapsedAppendices: new Set(),
+      canRun: true,
+      artifactCardEdges: pictureCardLayer.edges,
+      artifactCardNodes: pictureCardLayer.nodes,
+      sourceNamesByArtifactId: new Map([
+        ["t", "North.tif"],
+        ["s2", "South.png"],
+      ]),
+    });
+
+    expect(surfaceById.tiff).toMatchObject({ filename: "North.tif" });
+    const pages = surfaceById.pages;
+    assert(pages?.kind === "artifact");
+    expect(pages.stackItems?.[1]?.label).toBe("South.png");
+  });
+
   it("names a single artifact's card after its Library file", () => {
     const libraryItem = (
       id: string,

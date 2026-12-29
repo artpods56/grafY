@@ -83,10 +83,6 @@ export function outsideGraph(scene?: CellGraph, isolated?: CanvasGraphGroup) {
   if (!scene || !isolated) return EMPTY;
   const members = new Set(groupCards(isolated));
   return new Set(
-    scene.cards
-      .filter(
-        (card) => !members.has(card.originSource?.targetCardId ?? card.id),
-      )
-      .map(({ id }) => id),
+    scene.cards.filter(({ id }) => !members.has(id)).map(({ id }) => id),
   );
 }

@@ -1058,11 +1058,10 @@ artifacts and execute nothing. Separate cards may reference the same
 artifact. New input connections record one source card identity per artifact reference, with cardless Library contributions marked separately, so editing
 or removing one copy does not change another copy’s connections. Older saved
 connections without source card identities retain value-based matching.
-For an artifact input with no matching card the canvas derives a named source
-from its origin. Direct contributions to a list share one wire, in order.
-Disconnecting it removes only those contributions. The label and wire have no
-saved layout or execution identity. Inline settings and values maintained by
-Review keep their own controls. One reference
+Placing stored artifacts through the SDK or MCP gives an input a source
+card in the receiving Graph. A list uses one card for the ordered sequence.
+An explicit card selects the copy to connect. Settings and Review-managed
+inputs keep their own controls. One reference
 presents one artifact; a sequence presents them in the order the card passes them
 on, and two artifact types never share one card. Passing a card into a node writes an origin on that input, and
 the origin stays the executable truth: the card owns the order, so reordering a

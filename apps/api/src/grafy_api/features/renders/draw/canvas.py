@@ -34,7 +34,6 @@ _MAX_PORTS = 8
 class CanvasInputSpec:
     name: str
     source_card_ids: tuple[str, ...]
-    direct_label: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -379,30 +378,24 @@ def draw_canvas(
         )
         port_top = box[1] + _PORT_TOP
         inputs = node.input_ports[:_MAX_PORTS]
-        full_width = any(port.direct_label for port in inputs)
         for index, port in enumerate(inputs):
             cy = port_top + index * _PORT_STEP
-            connected = bool(port.source_card_ids or port.direct_label)
             if port.source_card_ids:
                 draw.line((box[0], cy, box[0] + 8, cy), fill=ACCENT, width=2)
             draw.ellipse(
                 (box[0] + 4, cy - 4, box[0] + 12, cy + 4),
-                fill=ACCENT if connected else SURFACE,
+                fill=ACCENT if port.source_card_ids else SURFACE,
                 outline=ACCENT,
                 width=1,
             )
-            text = port.name
-            if port.direct_label:
-                text = f"{text} ← {port.direct_label}"
-            available = (box[2] - box[0]) / (1 if full_width else 2) - 20
             draw.text(
                 (box[0] + 16, cy - 6),
-                clip_text(draw, text, fonts.small, max(1.0, available)),
+                clip_text(
+                    draw, port.name, fonts.small, max(1.0, (box[2] - box[0]) / 2 - 20)
+                ),
                 font=fonts.small,
-                fill=TEXT if connected else SUBTLE,
+                fill=TEXT if port.source_card_ids else SUBTLE,
             )
-        if full_width:
-            port_top += len(inputs) * _PORT_STEP
         for index, output in enumerate(node.output_ports[:_MAX_PORTS]):
             cy = port_top + index * _PORT_STEP
             draw.ellipse(

@@ -15,9 +15,12 @@ from grafy_client import (
     RunTarget,
 )
 from grafy_client.errors import error_body
+from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.collaboration import RenameProjectCommand
 from grafy_core.domain.graph_documents import (
     CanvasNode,
+    CanvasOrigin,
+    CardSourceArtifact,
     GraphPoint,
 )
 from grafy_core.kernel.project import CanvasDocument
@@ -375,6 +378,71 @@ async def test_create_artifact_returns_an_exact_typed_reference(
     assert created.content_hash == digest
     assert created.derived_from_artifact_id == prior
     assert created.created_at == datetime(2026, 9, 1, 10, tzinfo=UTC)
+
+
+@pytest.mark.asyncio
+async def test_create_places_a_source_only_for_the_artifact_input(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    transport.replies.extend(
+        [
+            httpx.Response(200, json=_catalog_payload()),
+            httpx.Response(
+                201,
+                json={
+                    "id": str(PROJECT_ID),
+                    "name": "Review",
+                    "created_at": "2026-09-01T10:00:00Z",
+                    "updated_at": "2026-09-01T10:00:00Z",
+                },
+            ),
+        ]
+    )
+    table = ArtifactRef(
+        artifact_id=UUID(int=1), artifact_type="table.data", schema_version=1
+    )
+    setting = ArtifactRef(
+        artifact_id=UUID(int=2), artifact_type="scalar.text", schema_version=1
+    )
+    node = CanvasNode(
+        kind="builtin",
+        id="review",
+        operator_id="table.apply_decisions",
+        operator_version=1,
+        position=GraphPoint(x=0, y=0),
+    )
+    document = CanvasDocument(
+        nodes=(node,),
+        origins=(
+            CanvasOrigin(id="items", to_node=node.id, to_port="items", value=table),
+            CanvasOrigin(
+                id="setting",
+                to_node=node.id,
+                to_port="config.key_column",
+                value=setting,
+            ),
+            CanvasOrigin(
+                id="reviewed", to_node=node.id, to_port="decisions", value=table
+            ),
+            CanvasOrigin(
+                id="inline",
+                to_node=node.id,
+                to_port="candidates",
+                value=table,
+                source_card_ids=(None,),
+            ),
+        ),
+    )
+
+    _ = await client.projects.create(WORKSPACE_ID, name="Review", document=document)
+    submitted = CanvasDocument.model_validate(
+        json.loads(transport.calls[-1].content)["document"]
+    )
+
+    (card,) = submitted.cards
+    assert card.source == CardSourceArtifact(artifact_ref=table)
+    assert submitted.origins[0].source_card_ids == (card.id,)
+    assert submitted.origins[1:] == document.origins[1:]
 
 
 @pytest.mark.asyncio

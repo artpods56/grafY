@@ -2,13 +2,23 @@ from collections.abc import Mapping, Sequence
 from typing import Literal
 from uuid import UUID, uuid4
 
-from grafy_core.domain.collaboration import ProjectCommand
+from grafy_core.domain.collaboration import (
+    AddOriginCommand,
+    ProjectCommand,
+    ReplaceCanvasCommand,
+    UpdateOriginCommand,
+    apply_project_commands,
+)
+from grafy_core.domain.errors import CollaborationCommandRejectedError
 from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
 )
 from grafy_core.kernel.project import CanvasDocument
 from pydantic import SecretStr
 
+from grafy_client.discovery import CatalogClient
+from grafy_client.errors import ConflictError
+from grafy_client.source_cards import with_source_cards
 from grafy_client.graph_contents import replace_graph_contents
 from grafy_client.graph_diff import canvas_commands
 from grafy_client.models import (
@@ -49,6 +59,10 @@ class ProjectClient:
         """Create a Project with an empty canvas, or with ``document`` on it."""
         body: dict[str, object] = {"name": name}
         if document is not None:
+            written = {o.id for o in document.origins if o.source_card_ids is None}
+            if written:
+                catalog = await CatalogClient(self._transport).get(workspace_id)
+                document = with_source_cards(document, written, catalog)
             body["document"] = document.model_dump(mode="json")
         payload = await self._transport.request_json(
             operation="create project",
@@ -131,6 +145,39 @@ class ProjectClient:
         )
         return ImportedProject.model_validate(payload)
 
+    async def _with_source_cards(
+        self, workspace_id: UUID, head: ProjectHead, commands: Sequence[ProjectCommand]
+    ) -> Sequence[ProjectCommand]:
+        """Resolve raw placements against the final members of the batch.
+
+        Keep the caller's command order and expected values intact. Only the
+        new cards and their ownership changes are appended to the same batch.
+        """
+        written: set[str] = set()
+        for command in commands:
+            if isinstance(command, (AddOriginCommand, UpdateOriginCommand)):
+                if command.origin.source_card_ids is None:
+                    written.add(command.origin.id)
+            elif isinstance(command, ReplaceCanvasCommand):
+                written = {
+                    o.id
+                    for o in command.document.origins
+                    if o.source_card_ids is None and o not in head.document.origins
+                }
+        if not written:
+            return commands
+        try:
+            _, document = apply_project_commands(
+                name=head.name, document=head.document, commands=commands
+            )
+        except CollaborationCommandRejectedError as exc:
+            raise ConflictError(
+                operation="submit project commands", detail=str(exc)
+            ) from exc
+        catalog = await CatalogClient(self._transport).get(workspace_id)
+        after = with_source_cards(document, written, catalog)
+        return [*commands, *canvas_commands(document, after)]
+
     async def submit_commands(
         self,
         workspace_id: UUID,
@@ -143,6 +190,7 @@ class ProjectClient:
         """Apply a batch against ``head``; it is accepted or rejected as a whole."""
         if not commands:
             raise ValueError("A command batch must not be empty")
+        commands = await self._with_source_cards(workspace_id, head, commands)
         payload = await self._transport.request_json(
             operation="submit project commands",
             method="POST",

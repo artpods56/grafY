@@ -14,6 +14,7 @@ from grafy_client import (
 from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.artifacts import (
     ArtifactRef,
+    ArtifactRefSequence,
     ArtifactTypeKey,
     NoConfig,
     NodeConfig,
@@ -591,6 +592,49 @@ def test_builder_keeps_an_explicit_node_id_and_refuses_a_duplicate() -> None:
     assert [node.id for node in graph.build().nodes] == ["title"]
 
 
+def test_placing_the_same_artifact_twice_shares_one_real_card_in_its_graph() -> None:
+    graph = GraphBuilder(_catalog())
+    graph.add_graph("read", name="Read")
+    first = graph.add(CollectNode, NoConfig(), node_id="first", graph_id="read")
+    second = graph.add(CollectNode, NoConfig(), node_id="second", graph_id="read")
+
+    graph.place(first.input("items"), TEXT_REF)
+    graph.place(second.input("items"), TEXT_REF)
+    document = graph.build()
+
+    (card,) = document.cards
+    assert card.graph_id == "read"
+    assert card.source == CardSourceArtifact(artifact_ref=TEXT_REF)
+    assert card.position not in [node.position for node in document.nodes]
+    assert [origin.source_card_ids for origin in document.origins] == [
+        (card.id,),
+        (card.id,),
+    ]
+    assert [origin.value for origin in document.origins] == [TEXT_REF, TEXT_REF]
+
+
+def test_a_list_literal_reuses_a_card_with_the_same_ordered_items() -> None:
+    graph = GraphBuilder(_catalog())
+    collect = graph.add(CollectNode, NoConfig(), node_id="collect")
+    other = TEXT_REF.model_copy(update={"artifact_id": UUID(int=2)})
+    card = graph.add_artifact_card(
+        ArtifactRefSequence.from_key(key=TEXT, item_refs=[TEXT_REF, other])
+    )
+    ordered = ArtifactRefSequence.from_key(key=TEXT, item_refs=[TEXT_REF, other])
+    reversed_items = ArtifactRefSequence.from_key(key=TEXT, item_refs=[other, TEXT_REF])
+
+    graph.place(collect.input("items"), ordered)
+    graph.place(collect.input("items"), reversed_items)
+    document = graph.build()
+
+    assert len(document.cards) == 2
+    first, second = document.origins
+    assert first.source_card_ids == (card.card_id,) * 2
+    assert first.value == ordered
+    assert second.source_card_ids == (document.cards[1].id,) * 2
+    assert second.value == reversed_items
+
+
 def test_a_library_card_placed_on_an_input_owns_the_origin() -> None:
     graph = GraphBuilder(_catalog())
     collect = graph.add(CollectNode, NoConfig(), node_id="collect")
@@ -603,6 +647,7 @@ def test_a_library_card_placed_on_an_input_owns_the_origin() -> None:
     assert origin.value == TEXT_REF
     assert origin.to_plug == "plug-0001"
     assert origin.source_card_ids == (card.card_id,)
+    assert len(document.cards) == 1
     assert document.cards[0].source == CardSourceArtifact(artifact_ref=TEXT_REF)
     assert document.nodes[0].artifact_type_binding_map() == {"T": TEXT}
 
@@ -619,7 +664,11 @@ def test_an_origin_of_the_wrong_artifact_type_is_refused() -> None:
         conversion_path=(GraphConversion(id="text.to_markdown", version=1),),
     )
 
-    assert graph.build().origins[0].conversion_path[0].id == "text.to_markdown"
+    document = graph.build()
+    (card,) = document.cards
+    assert card.source == CardSourceArtifact(artifact_ref=TEXT_REF)
+    assert document.origins[0].source_card_ids == (card.id,)
+    assert document.origins[0].conversion_path[0].id == "text.to_markdown"
 
 
 def test_an_input_satisfied_by_an_origin_takes_no_edge() -> None:

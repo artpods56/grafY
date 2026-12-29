@@ -55,6 +55,70 @@ def _edges(head: dict[str, Any]) -> set[tuple[str, str, str]]:
     }
 
 
+def test_author_graph_places_one_persistent_source_per_graph_and_keeps_it_on_rewrite(
+    tmp_path: Path,
+) -> None:
+    with stage_for(tmp_path, "sources.sqlite3") as stage:
+        token = stage.editor_token
+        project_id = _project(stage, token)
+        sheet = _upload(stage, token, "survey.csv", b"place,year\nNorth,1894\n")
+        address = {"project_id": project_id}
+        for name in ("first", "second", "second"):
+            _ = stage.ok(
+                "author_graph",
+                {
+                    **address,
+                    "graph_id": name,
+                    "nodes": [{"id": name, "operator_id": "table.import"}],
+                    "origins": [
+                        {"target": {"node": name, "port": "file"}, "artifacts": [sheet]}
+                    ],
+                },
+                token=token,
+            )
+        canvas = stage.ok("get_canvas", address, token=token)
+        document = stage.ok("get_project", address, token=token)["document"]
+
+    assert len(document["cards"]) == 2
+    assert len(document["origins"]) == 2
+    assert len(canvas["placed_artifacts"]) == 2
+    for card in document["cards"]:
+        (origin,) = [o for o in document["origins"] if o["to_node"] == card["graph_id"]]
+        (node,) = [n for n in document["nodes"] if n["id"] == origin["to_node"]]
+        assert card["position"]["x"] < node["position"]["x"]
+        assert card["source"] == {"kind": "artifact", "artifact_ref": origin["value"]}
+        assert origin["source_card_ids"] == [card["id"]]
+        (placed,) = [o for o in canvas["placed_artifacts"] if o["id"] == origin["id"]]
+        assert placed["from_cards"] == [card["id"]]
+
+
+def test_removing_the_generated_source_unplugs_its_input(tmp_path: Path) -> None:
+    with stage_for(tmp_path, "delete-source.sqlite3") as stage:
+        token = stage.editor_token
+        address = {"project_id": _project(stage, token)}
+        sheet = _upload(stage, token, "survey.csv", b"place,year\nNorth,1894\n")
+        _ = stage.ok(
+            "author_graph",
+            {
+                **address,
+                "graph_id": "read",
+                "nodes": [{"id": "read", "operator_id": "table.import"}],
+                "origins": [
+                    {"target": {"node": "read", "port": "file"}, "artifacts": [sheet]}
+                ],
+            },
+            token=token,
+        )
+        (card,) = stage.ok("get_canvas", address, token=token)["cards"]
+
+        _ = stage.ok("remove_items", {**address, "ids": [card["id"]]}, token=token)
+        document = stage.ok("get_project", address, token=token)["document"]
+
+    assert document["cards"] == []
+    assert document["origins"] == []
+    assert [node["id"] for node in document["nodes"]] == ["read"]
+
+
 def test_an_agent_authors_an_engine_and_a_mapped_chain(tmp_path: Path) -> None:
     with stage_for(tmp_path, "mcp-mapped-chain.sqlite3") as stage:
         token = stage.editor_token
@@ -94,6 +158,13 @@ def test_an_agent_authors_an_engine_and_a_mapped_chain(tmp_path: Path) -> None:
         head = stage.ok("get_project", {"project_id": project_id}, token=token)
 
     assert authored["checkpointed"] is True
+    (card,) = head["document"]["cards"]
+    (origin,) = head["document"]["origins"]
+    assert origin["source_card_ids"] == [card["id"]] * len(scans)
+    assert card["source"]["artifact_ref"] == origin["value"]
+    assert [ref["artifact_id"] for ref in origin["value"]["item_refs"]] == [
+        scan["artifact_id"] for scan in scans
+    ]
     assert _edges(head) == {
         ("engine.engine", "read.engine", "direct"),
         ("read.markdown", "extract.markdown", "map"),
@@ -139,6 +210,11 @@ def test_an_agent_extends_a_mapped_chain_wire_by_wire(tmp_path: Path) -> None:
             _ = stage.ok("connect", {"project_id": project_id, **wire}, token=token)
         head = stage.ok("get_project", {"project_id": project_id}, token=token)
 
+    (source,) = head["document"]["cards"]
+    (origin,) = head["document"]["origins"]
+    assert origin["source_card_ids"] == [source["id"]]
+    assert source["source"]["artifact_ref"] == origin["value"]
+    assert len(origin["value"]["item_refs"]) == 1
     assert _edges(head) == {
         ("engine.engine", "read.engine", "direct"),
         ("read.markdown", "extract.markdown", "map"),
