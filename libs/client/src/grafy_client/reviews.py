@@ -167,6 +167,7 @@ class ReviewDecisionsResponse(ReviewModel):
     project_id: UUID
     node_id: str
     decisions_artifact_id: UUID | None
+    waiting_for: Literal["items", "candidates"] | None = None
     items_artifact_id: UUID | None
     candidates_artifact_id: UUID | None
     # Row-aligned strings preserve identifiers beyond a browser's numeric precision.

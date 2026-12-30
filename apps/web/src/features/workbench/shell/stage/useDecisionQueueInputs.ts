@@ -108,7 +108,13 @@ function storedRef(
   return found.single ?? cardArtifactRefs(found.value)[0] ?? null;
 }
 
+export interface PendingReviewInput {
+  readonly nodeId: string;
+  readonly state: "waiting" | "loading" | "error";
+}
+
 export interface DecisionQueueInputs {
+  readonly pendingInput: PendingReviewInput | null;
   /** The table the queue reviews; null while the step has none. */
   readonly itemsArtifactRef: ArtifactRef | null;
   /** The related-candidates table; null while the port has none. */
@@ -117,11 +123,7 @@ export interface DecisionQueueInputs {
   readonly decisionsOrigin: DecisionOriginInput | null;
 }
 
-/**
- * The queue's inputs for one step. A null `nodeId` (no queue open) reads
- * nothing, so the caller keeps this hook out of every branch.
- */
-export function useDecisionQueueInputs(input: {
+interface QueueInputContext {
   readonly workspaceId: string;
   readonly projectId: string | null;
   readonly refreshToken: number;
@@ -129,8 +131,43 @@ export function useDecisionQueueInputs(input: {
   readonly edges: readonly WorkflowEdge[];
   readonly origins: readonly CanvasOrigin[];
   readonly instanceStates: Readonly<Record<string, RoomInstanceState>>;
-}): DecisionQueueInputs {
-  const { workspaceId, projectId, refreshToken, nodeId } = input;
+}
+
+function useReviewPort(
+  source: DecisionPortSource | null,
+  context: QueueInputContext,
+): { ref: ArtifactRef | null; pending: PendingReviewInput | null } {
+  const nodeId = source?.kind === "edge" ? source.nodeId : "";
+  const resultFingerprint =
+    context.instanceStates[nodeId]?.last_result_fingerprint ?? null;
+  const stored = useInstanceOutputs({
+    workspaceId: context.workspaceId,
+    projectId: nodeId ? context.projectId : null,
+    nodeId,
+    resultFingerprint,
+    refreshToken: context.refreshToken,
+  });
+  if (!source) return { ref: null, pending: null };
+  if (source.kind === "origin") return { ref: source.ref, pending: null };
+  const ref = storedRef(stored.outputs, source.port);
+  if (ref) return { ref, pending: null };
+  // Once a result exists, a missing port or failed read is not a first run.
+  const state = stored.loading
+    ? "loading"
+    : stored.error || resultFingerprint
+      ? "error"
+      : "waiting";
+  return { ref: null, pending: { nodeId, state } };
+}
+
+/**
+ * The queue's inputs for one step. A null `nodeId` (no queue open) reads
+ * nothing, so the caller keeps this hook out of every branch.
+ */
+export function useDecisionQueueInputs(
+  input: QueueInputContext,
+): DecisionQueueInputs {
+  const { nodeId } = input;
   const ports = React.useMemo(() => {
     if (!nodeId)
       return { items: null, candidates: null, decisionsOrigin: null };
@@ -141,52 +178,12 @@ export function useDecisionQueueInputs(input: {
     });
   }, [input.edges, input.origins, nodeId]);
 
-  // Only an edge needs a read; an origin already carries its artifact.
-  const feed = ports.items?.kind === "edge" ? ports.items : null;
-  const producerId = feed?.nodeId ?? "";
-  const stored = useInstanceOutputs({
-    workspaceId,
-    projectId: feed ? projectId : null,
-    nodeId: producerId,
-    resultFingerprint: feed
-      ? (input.instanceStates[producerId]?.last_result_fingerprint ?? null)
-      : null,
-    refreshToken,
-  });
-
-  const candidatesFeed =
-    ports.candidates?.kind === "edge" ? ports.candidates : null;
-  const candidatesProducerId = candidatesFeed?.nodeId ?? "";
-  const candidatesStored = useInstanceOutputs({
-    workspaceId,
-    projectId: candidatesFeed ? projectId : null,
-    nodeId: candidatesProducerId,
-    resultFingerprint: candidatesFeed
-      ? (input.instanceStates[candidatesProducerId]?.last_result_fingerprint ??
-        null)
-      : null,
-    refreshToken,
-  });
-
-  const originRef = ports.items?.kind === "origin" ? ports.items.ref : null;
-  const edgeRef = feed ? storedRef(stored.outputs, feed.port) : null;
-  const candidatesOriginRef =
-    ports.candidates?.kind === "origin" ? ports.candidates.ref : null;
-  const candidatesEdgeRef = candidatesFeed
-    ? storedRef(candidatesStored.outputs, candidatesFeed.port)
-    : null;
-  return React.useMemo<DecisionQueueInputs>(
-    () => ({
-      itemsArtifactRef: edgeRef ?? originRef,
-      candidatesArtifactRef: candidatesEdgeRef ?? candidatesOriginRef,
-      decisionsOrigin: ports.decisionsOrigin,
-    }),
-    [
-      candidatesEdgeRef,
-      candidatesOriginRef,
-      edgeRef,
-      originRef,
-      ports.decisionsOrigin,
-    ],
-  );
+  const items = useReviewPort(ports.items, input);
+  const candidates = useReviewPort(ports.candidates, input);
+  return {
+    itemsArtifactRef: items.ref,
+    candidatesArtifactRef: candidates.ref,
+    decisionsOrigin: ports.decisionsOrigin,
+    pendingInput: items.ref ? candidates.pending : items.pending,
+  };
 }

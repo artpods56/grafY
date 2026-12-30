@@ -186,6 +186,7 @@ async def inspect_review_items(
 ) -> dict[str, Any]:
     """Read queue records with their item and candidate cells, without deciding them.
 
+    When ``waiting_for`` names a wired input, no records can be inspected yet.
     Keys are selected in queue order. Undecided records and records whose evidence
     changed (``needs_review``) have status ``pending``; ``verified`` gathers the
     four gold statuses. Status filters select live queue keys only. Saved decisions
@@ -216,7 +217,10 @@ async def inspect_review_items(
         live_keys = list(dict.fromkeys(queue.item_keys))
         live_key_set = set(live_keys)
         keys = _queue_keys(queue)
-        if record_key is not None:
+        if queue.waiting_for:
+            # Until evidence arrives we cannot distinguish live keys from orphans.
+            matching = []
+        elif record_key is not None:
             if record_key not in keys:
                 raise ToolError(
                     f"Review record {record_key!r} does not exist in the queue or "
@@ -363,6 +367,7 @@ async def inspect_review_items(
             response_truncated = response_truncated or item_truncated
 
         return {
+            "waiting_for": queue.waiting_for,
             "items_artifact_id": (
                 str(queue.items_artifact_id)
                 if queue.items_artifact_id is not None
@@ -389,6 +394,7 @@ async def list_review_decisions(
     record_key: str | None = None,
 ) -> dict[str, Any]:
     """Read recorded decision rows and full-queue counts, not pending item cells.
+    While waiting_for names an input, counts describe only saved decisions.
     Narrow recorded rows with status (pending, proposed, handback, verified,
     rejected, approved, picked, manual_pin, edited) or an exact record_key. Use
     inspect_review_items to page the queue and read item and candidate cells.

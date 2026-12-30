@@ -2482,6 +2482,7 @@ class ReviewDecisionsResponse(BaseModel):
     related_candidate_keys: list[
         Annotated[tuple[str | None, str | None], Field(min_length=2, max_length=2)]
     ]
+    waiting_for: Literal["items", "candidates"] | None = None
 
 
 class ReviewEvidenceHashes(BaseModel):

@@ -331,6 +331,8 @@ async function typeCell(input: HTMLInputElement, text: string) {
 const roots: Root[] = [];
 
 interface MountOptions {
+  readonly pendingInput?:
+    import("./useDecisionQueueInputs").PendingReviewInput | null;
   readonly decisions?: readonly Record<string, unknown>[];
   readonly itemKeys?: readonly string[];
   readonly groupCandidateIds?: readonly string[];
@@ -439,6 +441,7 @@ function mount(options: MountOptions = {}) {
               ? artifact("items-1")
               : merged.itemsArtifactRef
           }
+          pendingInput={merged.pendingInput}
           candidatesArtifactRef={merged.candidatesArtifactRef ?? null}
           decisionsOrigin={merged.decisionsOrigin ?? null}
           onReopenInspection={merged.onReopenInspection}
@@ -3757,8 +3760,7 @@ describe("DecisionQueueBridge related candidates", () => {
     });
   });
 
-  it("keeps a saved candidates-first layout attached to the items selection", async () => {
-    mockWithCandidates();
+  function savedCandidatesView() {
     const queue = queueView();
     const saved = stageViewToPresentation(
       {
@@ -3787,8 +3789,138 @@ describe("DecisionQueueBridge related candidates", () => {
       "Review",
     )!;
 
+    return presentationToStageView(saved).view;
+  }
+
+  it.each([
+    ["idle", "Not run yet", "Run"],
+    ["queued", "Queued", null],
+    ["running", "Running…", null],
+    ["failed", "No matches file", "Retry"],
+  ] as const)(
+    "shows the %s input in both saved panes and resumes when candidates arrive",
+    async (state, label, action) => {
+      mockWithCandidates();
+      const paneData = pinnedPaneData();
+      const options: MountOptions = {
+        stageView: savedCandidatesView(),
+        pendingInput: {
+          nodeId: lookupStep.id,
+          state: "waiting",
+        },
+        paneData: {
+          ...paneData,
+          instanceStates:
+            state === "idle"
+              ? {}
+              : {
+                  [lookupStep.id]: {
+                    project_id: "project",
+                    call_path: [],
+                    node_id: lookupStep.id,
+                    map_index: null,
+                    state,
+                    fingerprint: "fp",
+                    last_result_fingerprint: null,
+                    error: null,
+                    error_code: "step_reported",
+                    error_detail: { message: "No matches file" },
+                  },
+                },
+        },
+      };
+
+      const { container, rerender } = mount(options);
+
+      const notices = [...container.querySelectorAll("[data-pane-notice]")];
+      expect(notices).toHaveLength(2);
+      for (const notice of notices) {
+        expect(text(notice)).toContain("Place-name lookup");
+        expect(text(notice)).toContain(label);
+        if (action) {
+          await click(notice, action);
+          expect(paneData.onRunNode).toHaveBeenCalledWith(lookupStep.id);
+        } else {
+          expect(notice.querySelector("button")).toBeNull();
+        }
+      }
+      expect(positionLabel(container)).toBe("");
+      expect(text(container)).not.toContain("All rows have been reviewed");
+      expect(container.querySelector("[role=alert]")).toBeNull();
+
+      rerender({ useMode: true });
+
+      expect(
+        text(container).split(
+          state === "failed" ? "Data is not ready yet." : "Waiting for data…",
+        ),
+      ).toHaveLength(3);
+      expect(text(container)).not.toMatch(
+        /Place-name lookup|No matches file|contact the project author|Retry|Run/,
+      );
+
+      rerender({
+        pendingInput: null,
+        candidatesArtifactRef: artifact("cands-1"),
+      });
+      await settle(() => candidateRows(container).length === 3);
+
+      expect(text(section(container))).toContain("Match candidates · Alpha");
+      expect(tableRows(container)).toHaveLength(2);
+    },
+  );
+
+  it("confirms completion only after a non-empty queue has been reviewed", async () => {
+    mockArtifacts();
+    const { container } = mount();
+    await settle(() => tableRows(container).length === 2);
+
+    await press(window, { key: "x" });
+    await press(window, { key: "x" });
+    await settle(() => !!container.querySelector("[data-decision-complete]"));
+
+    expect(text(container)).toContain("All rows have been reviewed.");
+  });
+
+  it("shows a real queue read failure without completion or a zero counter", async () => {
+    mockArtifacts();
+    api.listReviewDecisions.mockRejectedValueOnce(
+      new Error("Cannot read the current candidates table"),
+    );
+
+    const { container } = mount();
+    await settle(() => !!container.querySelector("[data-decision-load-error]"));
+
+    expect(text(container)).toContain(
+      "Cannot read the current candidates table",
+    );
+    expect(text(container)).not.toContain("All rows have been reviewed");
+    expect(positionLabel(container)).toBe("");
+  });
+
+  it("distinguishes an empty table from a completed review", async () => {
+    mockArtifacts();
+    api.fetchArtifactJsonPayload.mockResolvedValue({
+      ...itemsPayload,
+      rows: [],
+    });
+    api.getArtifactTableSchema.mockResolvedValue({
+      columns: itemsPayload.columns,
+      total_rows: 0,
+    });
+    api.getArtifactTablePage.mockResolvedValue(makeTablePage([]));
+
+    const { container } = mount({ itemKeys: [] });
+    await settle(() => text(container).includes("This table has no rows."));
+
+    expect(text(container)).not.toContain("All rows have been reviewed");
+    expect(text(container)).not.toContain("Show all rows");
+  });
+
+  it("keeps a saved candidates-first layout attached to the items selection", async () => {
+    mockWithCandidates();
     const { container, onPublishLineageSelection } = mount({
-      stageView: presentationToStageView(saved).view,
+      stageView: savedCandidatesView(),
       candidatesArtifactRef: artifact("cands-1"),
       mapPaneIds: ["p0"],
     });

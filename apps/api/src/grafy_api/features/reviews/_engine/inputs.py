@@ -31,11 +31,10 @@ from grafy_api.features.runs.contracts import InstanceStateSnapshot
 from grafy_api.features.reviews.contracts import (
     ArtifactTableReader,
     ReviewDecisionRecord,
+    ReviewInputPort,
 )
 from grafy_api.features.reviews.errors import ReviewConflictError
 from grafy_api.features.reviews._engine.decisions import records_for_merge
-
-ITEMS_PORT = "items"
 
 
 class RunResults(Protocol):
@@ -63,8 +62,11 @@ class ReviewInputs:
     candidates_id: UUID | None
     items: Table | None
     evidence: ReviewEvidence | None
+    waiting_for: ReviewInputPort | None = None
 
     def require_evidence(self) -> ReviewEvidence:
+        if self.waiting_for:
+            raise ReviewConflictError(f"Waiting for the {self.waiting_for} input")
         if self.evidence is None:
             raise ReviewConflictError("Cannot read the current review inputs")
         return self.evidence
@@ -128,12 +130,14 @@ class ReviewReader:
         # even if a rerun finishes while the first artifact is being loaded.
         results: dict[str, StoredResult | None] = {}
 
-        async def read(port: str) -> tuple[UUID | None, Table | None]:
+        async def read(port: ReviewInputPort) -> tuple[UUID | None, Table | None]:
             origin = _input_origin(canvas, node.id, port)
             edge = _input_edge(canvas, node.id, port)
             if origin is not None:
                 value = origin.value
-            elif edge is not None and runs is not None:
+            elif edge is not None:
+                if runs is None:
+                    return None, None
                 if edge.from_node not in results:
                     results[edge.from_node] = await self._upstream_result(
                         runs,
@@ -142,13 +146,13 @@ class ReviewReader:
                         from_node=edge.from_node,
                     )
                 result = results[edge.from_node]
-                value = (
-                    result.outputs.get(edge.from_port) if result is not None else None
-                )
+                if result is None:
+                    return None, None
+                value = result.outputs.get(edge.from_port)
             else:
                 return None, None
             if not isinstance(value, ArtifactRef) or value.key() != TABLE_DATA.key:
-                return None, None
+                raise ReviewConflictError(f"Invalid {port} input")
             artifact = await self.tables.get(workspace_id, value.artifact_id)
             if (
                 artifact is None
@@ -165,15 +169,14 @@ class ReviewReader:
                     f"Cannot read the current {port} table"
                 ) from exc
 
-        items_id, items = await read(ITEMS_PORT)
+        items_id, items = await read("items")
         candidates_id, candidates = await read("candidates")
         if items is None:
-            return ReviewInputs(items_id, candidates_id, None, None)
-        if candidates is None and (
-            _input_origin(canvas, node.id, "candidates") is not None
-            or _input_edge(canvas, node.id, "candidates") is not None
-        ):
-            raise ReviewConflictError("Cannot read the current candidates table")
+            waiting = "items" if _input_edge(canvas, node.id, "items") else None
+            return ReviewInputs(items_id, candidates_id, None, None, waiting)
+        if candidates is None and _input_edge(canvas, node.id, "candidates"):
+            # Never issue item-only hashes for a queue wired to related evidence.
+            return ReviewInputs(items_id, None, items, None, "candidates")
         try:
             config = ApplyTableDecisionsConfig.model_validate(node.config_dict())
             evidence = ReviewEvidence(config, items, candidates)
@@ -207,7 +210,9 @@ class ReviewReader:
         )
         if key is None:
             return None
-        _, result = await runs.instance_result(
+        snapshot, result = await runs.instance_result(
             workspace_id=workspace_id, project_id=project_id, key=key
         )
+        if result is None and snapshot.last_result_fingerprint is not None:
+            raise ReviewConflictError("Missing upstream review result")
         return result

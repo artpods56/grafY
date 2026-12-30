@@ -1635,6 +1635,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           nodeId={decisionQueueNodeId}
           nodeTitle={decisionQueueNode.data.spec.title}
           nodeConfig={decisionQueueNode.data.config}
+          pendingInput={decisionQueueInputs.pendingInput}
           itemsArtifactRef={decisionQueueInputs.itemsArtifactRef}
           candidatesArtifactRef={decisionQueueInputs.candidatesArtifactRef}
           decisionsOrigin={decisionQueueInputs.decisionsOrigin}
