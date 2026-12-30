@@ -25,6 +25,7 @@ export function stagePaneProps(data: StagePaneData): {
     onAdoptPaneArtifact,
     onReplaceCardArtifact,
     onPickServiceEngine,
+    onSetPaneFilters,
     onSetPaneColumns,
     ...state
   } = data;
@@ -42,6 +43,7 @@ export function stagePaneProps(data: StagePaneData): {
     onAdoptPaneArtifact,
     onReplaceCardArtifact,
     onPickServiceEngine,
+    onSetPaneFilters,
     onSetPaneColumns,
   } satisfies Record<keyof StagePaneActions, unknown>;
   return { state, actions, flowContext };

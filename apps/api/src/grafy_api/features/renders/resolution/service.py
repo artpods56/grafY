@@ -29,6 +29,7 @@ from grafy_api.features.renders.models import RenderRect, WorldBoundsResponse
 from grafy_api.features.renders.resolution.canvas import CanvasResolution
 from grafy_api.features.renders.resolution.common import (
     InstanceResultReader,
+    ReviewPages,
     ResolvedPane,
 )
 from grafy_api.features.renders.resolution.content import ContentResolution
@@ -43,6 +44,7 @@ class RenderResolution:
     def __init__(
         self,
         *,
+        reviews: ReviewPages | None = None,
         content: ArtifactContentService,
         tables: ArtifactTableService,
         geo: ArtifactGeoService,
@@ -67,6 +69,7 @@ class RenderResolution:
             underlay_limits=underlay_limits,
         )
         self._pane_resolution = PaneResolution(
+            reviews=reviews,
             content=self._content_resolution,
             geo=self._geo_resolution,
         )

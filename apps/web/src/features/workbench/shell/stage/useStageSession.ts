@@ -127,6 +127,10 @@ export interface StageSession {
   activatePane(paneId: string): void;
   setPaneSource(paneId: string, source: PaneSource): void;
   setPaneMode(paneId: string, mode: string | null): void;
+  setPaneFilters(
+    paneId: string,
+    filters: NonNullable<StagePane["filters"]>,
+  ): void;
   setPaneColumns(
     paneId: string,
     visibleColumns: readonly string[] | null,
@@ -683,6 +687,11 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
       dispatch({ kind: "set_pane_mode", paneId, mode }),
     [dispatch],
   );
+  const setPaneFilters = React.useCallback(
+    (paneId: string, filters: NonNullable<StagePane["filters"]>) =>
+      dispatch({ kind: "set_pane_filters", paneId, filters }),
+    [dispatch],
+  );
   const setPaneColumns = React.useCallback(
     (paneId: string, visibleColumns: readonly string[] | null) =>
       dispatch({ kind: "set_pane_columns", paneId, visibleColumns }),
@@ -740,6 +749,7 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     setPaneSource,
     patchLiveToolSource,
     setPaneMode,
+    setPaneFilters,
     setPaneColumns,
     swapPanes,
     setCoordinator,

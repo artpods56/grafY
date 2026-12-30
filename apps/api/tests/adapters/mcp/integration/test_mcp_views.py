@@ -1163,3 +1163,48 @@ def test_a_result_landing_after_the_session_moved_on_is_a_409_and_never_attaches
         assert state["revision"] == opened["revision"] + 1
         assert state["panes"][0]["selection"]["items"][0]["index"] == 0
         assert all(pane["candidates"] is None for pane in state["panes"])
+
+
+def test_column_filters_can_be_saved_described_revised_and_cleared(
+    tmp_path: Path,
+) -> None:
+    with stage_for(tmp_path, "mcp-view-filters.sqlite3") as stage:
+        token = stage.editor_token
+        project_id = _build_project(stage, token)
+        spec = _spec(_card_id(stage, project_id, token))
+        spec["panes"][0]["filters"] = [{"column": "lon", "op": "is_empty"}]
+
+        saved = stage.ok(
+            "save_view", {"project_id": project_id, "view": spec}, token=token
+        )["view"]
+        address = {"project_id": project_id, "view_id": saved["id"]}
+        described = stage.ok("describe_view", address, token=token)
+
+        assert described["view"]["panes"][0]["filters"][0]["op"] == "is_empty"
+
+        change = {"op": "update_pane", "pane_id": "map"}
+        filters = [{"column": "status", "op": "in", "value": ["a", "b"]}]
+        revised = stage.ok(
+            "revise_view",
+            {
+                **address,
+                "expected_version": saved["version"],
+                "operations": [{**change, "filters": filters}],
+            },
+            token=token,
+        )["view"]
+
+        assert revised["panes"][0]["filters"] == filters
+        assert revised["version"] != saved["version"]
+
+        cleared = stage.ok(
+            "revise_view",
+            {
+                **address,
+                "expected_version": revised["version"],
+                "operations": [{**change, "filters": []}],
+            },
+            token=token,
+        )["view"]
+
+        assert cleared["panes"][0].get("filters") is None

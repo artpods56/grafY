@@ -4,6 +4,7 @@
  * This module imports no React, DOM, or fetch.
  */
 
+import type { ArtifactValueFilter } from "@/lib/api/contract";
 import type { ArtifactRef } from "@/lib/api";
 
 /** A Stage never opens a ninth pane. The room stores no more in a saved view. */
@@ -138,6 +139,7 @@ export interface StagePane {
    * The pane's ordered visible table columns, when it shows a table and the
    * person picked a layout. Absent or null means the renderer's default.
    */
+  readonly filters?: readonly ArtifactValueFilter[];
   readonly visibleColumns?: readonly string[] | null;
 }
 

@@ -142,6 +142,7 @@ test("Edit and Use submit to the same queue and revoking the reviewer grant stop
         panes: [
           {
             id: "places",
+            filters: [{ column: "seat_id", op: "ne", value: "c" }],
             source: { kind: "decision-queue", node_id: "review" },
           },
         ],
@@ -166,6 +167,10 @@ test("Edit and Use submit to the same queue and revoking the reviewer grant stop
     await expect(
       screen.getByRole("button", { name: "Data", exact: true }),
     ).toBeVisible();
+    const hidden = browser.locator('tr[data-review-key="c"]');
+    await expect(row).toBeVisible();
+    await expect(hidden).toHaveCount(0);
+    await app.screenshot("filters-edit");
     await browser.locator("[data-view-actions]").click();
     await screen
       .getByRole("menuitem", { name: "Open in Use mode", exact: true })
@@ -173,9 +178,16 @@ test("Edit and Use submit to the same queue and revoking the reviewer grant stop
     await expect(browser).toHaveURL(/[?&]mode=use/);
     await expect(row).toBeVisible();
     await expect(browser.locator("[data-view-canvas]")).toHaveCount(0);
+    await app.screenshot("filters-use");
+    await screen
+      .getByRole("button", { name: "Disable filter Seat does not equal c" })
+      .click();
+    await expect(hidden).toBeVisible();
+    await app.screenshot("filters-use-disabled");
     await screen.getByRole("button", { name: "Edit", exact: true }).click();
     await expect(browser.locator("[data-view-canvas]")).toBeVisible();
     await expect(queue).toBeVisible();
+    await expect(hidden).toHaveCount(0);
     const decisionsPath = `${base}/projects/${projectId}/reviews/review/decisions`;
     await submitRecord(browser, owner, decisionsPath, "k", candidateId);
 
@@ -214,6 +226,9 @@ test("Edit and Use submit to the same queue and revoking the reviewer grant stop
     await allowReview(false);
     await app.open(useHref);
     await expect(screen.getByText("View only", { exact: true })).toBeVisible();
+    await screen
+      .getByRole("button", { name: "Clear filters", exact: true })
+      .click();
     await expect(queue).toContainText("с. Черноручье");
     await expect(row).toHaveCount(0);
     await browser.locator("[data-decision-filter-menu]").click();

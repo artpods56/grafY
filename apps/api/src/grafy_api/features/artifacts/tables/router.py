@@ -157,7 +157,7 @@ async def query_table_artifact_page(
         raise HTTPException(status_code=404, detail="Artifact not found")
     result = await service.load_table_query_page(
         artifact,
-        value_filters=query.value_filters,
+        value_filters=query.value_filters + query.session_filters,
         focus_row_index=query.focus_row_index,
         filter_groups=query.filter_groups,
         highlight_groups=query.highlight_groups,

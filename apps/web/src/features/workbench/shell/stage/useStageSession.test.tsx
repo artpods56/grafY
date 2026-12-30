@@ -624,6 +624,23 @@ describe("useStageSession", () => {
       expect(onMissingTarget).toHaveBeenCalledTimes(1);
     });
 
+    it("edits and clears only the chosen pane's filters without changing the saved View", () => {
+      render({ ...known, savedViews: [SAVED] });
+      React.act(() => session.openSavedView(SAVED));
+      const filters = [{ column: "longitude", op: "is_empty" }] as const;
+
+      React.act(() => session.setPaneFilters("pb", filters));
+
+      expect(session.view?.panes.pb?.filters).toEqual(filters);
+      expect(session.view?.panes.pa?.filters).toBeUndefined();
+      expect(viewParam()).toBe("view-a");
+      expect(SAVED.panes[1]?.filters).toBeUndefined();
+
+      React.act(() => session.setPaneFilters("pb", []));
+
+      expect(session.view?.panes.pb?.filters).toBeUndefined();
+    });
+
     it("opens a saved view by id and keeps that id through local edits", () => {
       const onSavedViewOpened = vi.fn();
       render({ ...known, savedViews: [SAVED], onSavedViewOpened });

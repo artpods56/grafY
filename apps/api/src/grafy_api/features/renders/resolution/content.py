@@ -115,9 +115,21 @@ def content_kind_of(artifact: ArtifactObject | None) -> str:
     return "file"
 
 
+def selected_rows(selection: ViewSessionSelection | None) -> list[int]:
+    return sorted(
+        {
+            item.index
+            for item in (selection.items if selection is not None else ())
+            if item.kind == "row" and item.index is not None
+        }
+    )
+
+
 def _format_filter(item: ArtifactValueFilter) -> str:
     value = item.value
-    if isinstance(value, list):
+    if value is None:
+        return f"{item.column} {item.op}"
+    if isinstance(value, tuple):
         shown = ", ".join(str(part) for part in value)
     else:
         shown = str(value)
@@ -210,6 +222,20 @@ class ContentResolution:
                 (item for item in document.cards if item.id == source.card_id),
                 None,
             )
+            if (
+                card
+                and card.source
+                and card.source.kind == "output"
+                and not card.source.projection
+            ):
+                return await self._output(
+                    access,
+                    project_id,
+                    instance_results,
+                    card.source.node_id,
+                    card.source.port,
+                    card.title,
+                )
             ref = stored_ref(card) if card is not None else None
             artifact = card_artifacts.get(ref.artifact_id) if ref is not None else None
             title = (
@@ -221,30 +247,9 @@ class ContentResolution:
             )
             return artifact, title
         if source.kind == "output":
-            title = f"{source.node_id} · {source.port}"
-            if instance_results is None:
-                return None, title
-            key = InstanceKey(
-                project_id=str(project_id),
-                call_path=(),
-                node_id=source.node_id,
+            return await self._output(
+                access, project_id, instance_results, source.node_id, source.port
             )
-            try:
-                _, result = await instance_results.instance_result(
-                    workspace_id=access.workspace_id,
-                    project_id=project_id,
-                    key=key,
-                )
-            except Exception:
-                return None, title
-            ref = (
-                first_ref(result.outputs.get(source.port))
-                if result is not None
-                else None
-            )
-            if ref is None:
-                return None, title
-            return await self._content.get(access.workspace_id, ref.artifact_id), title
         if source.kind == "node":
             return None, source.node_id
         if source.kind == "decision-queue":
@@ -252,6 +257,36 @@ class ContentResolution:
         if source.kind == "review-slot":
             return None, f"review {source.role}"
         return None, "data flow"
+
+    async def _output(
+        self,
+        access: WorkspaceAccess,
+        project_id: UUID,
+        instance_results: InstanceResultReader | None,
+        node_id: str,
+        port: str,
+        title: str | None = None,
+    ) -> tuple[ArtifactObject | None, str]:
+        title = title or f"{node_id} · {port}"
+        if instance_results is None:
+            return None, title
+        key = InstanceKey(
+            project_id=str(project_id),
+            call_path=(),
+            node_id=node_id,
+        )
+        try:
+            _, result = await instance_results.instance_result(
+                workspace_id=access.workspace_id,
+                project_id=project_id,
+                key=key,
+            )
+        except Exception:
+            return None, title
+        ref = first_ref(result.outputs.get(port)) if result is not None else None
+        if ref is None:
+            return None, title
+        return await self._content.get(access.workspace_id, ref.artifact_id), title
 
     async def table_body(
         self,
@@ -261,13 +296,7 @@ class ContentResolution:
         filters: Sequence[ArtifactValueFilter],
         visible_columns: Sequence[str] | None,
     ) -> tuple[draw.PaneBody, bool, str]:
-        row_indices = sorted(
-            {
-                item.index
-                for item in (selection.items if selection is not None else ())
-                if item.kind == "row" and item.index is not None
-            }
-        )
+        row_indices = selected_rows(selection)
         focus_index = row_indices[0] if row_indices else None
         try:
             page: TableQueryPage = await self._tables.load_table_query_page(
@@ -291,6 +320,20 @@ class ContentResolution:
                 False,
                 "unavailable",
             )
+        return self.table_spec(
+            page, selection=selection, filters=filters, visible_columns=visible_columns
+        )
+
+    @staticmethod
+    def table_spec(
+        page: TableQueryPage,
+        *,
+        selection: ViewSessionSelection | None,
+        filters: Sequence[ArtifactValueFilter],
+        visible_columns: Sequence[str] | None,
+    ) -> tuple[draw.PaneBody, bool, str]:
+        row_indices = selected_rows(selection)
+        focus_index = row_indices[0] if row_indices else None
         columns = page.page.columns
         visible = columns
         if visible_columns:

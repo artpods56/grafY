@@ -30,6 +30,11 @@ import {
   type SgkpScope,
 } from "../../authoring/place-lookup-graph";
 import {
+  TableFiltersContext,
+  usePaneFilters,
+  type SetPaneFilters,
+} from "../../artifacts/artifact-renderers/table/pane-filters";
+import {
   IDLE_REVIEW_CELL,
   reduceReviewCellEdit,
 } from "../../artifacts/artifact-renderers/table/review-cell-edit";
@@ -109,6 +114,7 @@ import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import { StageHost } from "./StageHost";
 import { StagePaneHost } from "./StagePaneHost";
 import { StageModeContext, useStageMode } from "./stage-mode";
+import { StageObservation } from "../presence/view-session-context";
 import { UseTableChrome } from "./UseTableChrome";
 import {
   DECISION_QUEUE_MAP_SPLIT_RATIO,
@@ -311,6 +317,7 @@ export interface DecisionQueueBridgeProps {
   ) => void;
   readonly onClosePane: (paneId: string) => void;
   readonly onSetSource: (paneId: string, source: PaneSource) => void;
+  readonly onSetPaneFilters?: SetPaneFilters;
   /** Saves ordered visible columns on a pane for Named Views. */
   readonly onSetPaneColumns?: (
     paneId: string,
@@ -949,6 +956,7 @@ function DecisionQueue({
   onSplitRoot,
   onClosePane,
   onSetSource,
+  onSetPaneFilters,
   onSetPaneColumns,
   highlightedPaneId = null,
   onMovePane,
@@ -964,7 +972,24 @@ function DecisionQueue({
   onReopenInspection,
   banners,
 }: DecisionQueueBridgeProps) {
+  const queuePane = Object.values(stageView.panes).find(
+    (pane) => isDecisionTable(pane.source) && pane.source.nodeId === nodeId,
+  );
+  const queuePaneId = queuePane?.id ?? stageView.activePaneId;
+  const paneFilters = usePaneFilters(queuePane, useMode, onSetPaneFilters);
+  const observation = React.useContext(StageObservation);
+  const observed = observation?.snapshot.panes.find(
+    (pane) => pane.pane_id === queuePaneId,
+  )?.filters;
+  const filters = React.useMemo(
+    () =>
+      observed?.length
+        ? [...paneFilters.active, ...observed]
+        : paneFilters.active,
+    [paneFilters.active, observed],
+  );
   const session = useDecisionQueueSession({
+    filters,
     workspaceId,
     projectId,
     graphId,
@@ -1155,10 +1180,6 @@ function DecisionQueue({
   ]);
 
   const openSources = Object.values(stageView.panes).map((pane) => pane.source);
-  const queuePaneId =
-    Object.values(stageView.panes).find(
-      (pane) => isDecisionTable(pane.source) && pane.source.nodeId === nodeId,
-    )?.id ?? stageView.activePaneId;
   const openMapBeside =
     companionMapSource && !hasOpenMapPane
       ? () => {
@@ -1926,7 +1947,11 @@ function DecisionQueue({
   );
 
   const visibleRowIndices = React.useMemo(() => {
-    if (session.filter === "all" && session.searchQuery.trim() === "") {
+    if (
+      !filters.length &&
+      session.filter === "all" &&
+      session.searchQuery.trim() === ""
+    ) {
       return null;
     }
     const rows = session.visibleItems.map((item) => item.sourceRowIndex);
@@ -1936,7 +1961,13 @@ function DecisionQueue({
       rows.sort((a, b) => a - b);
     }
     return rows;
-  }, [cellEdit, session.filter, session.searchQuery, session.visibleItems]);
+  }, [
+    cellEdit,
+    filters.length,
+    session.filter,
+    session.searchQuery,
+    session.visibleItems,
+  ]);
 
   const onSelectRow = React.useCallback(
     (sourceRowIndex: number) => {
@@ -2115,6 +2146,7 @@ function DecisionQueue({
 
   const reviewBar = (
     <TableReviewBar
+      columnFiltered={filters.length > 0}
       compact={compact}
       filter={session.filter}
       counts={session.counts}
@@ -2181,6 +2213,7 @@ function DecisionQueue({
           session.counts,
           session.filter,
           session.searchQuery,
+          filters.length > 0,
         ),
         candidates: session.config?.mode === "candidate_groups",
         liveTool: runnerTools.length > 0 || runningLookup !== null,
@@ -2188,9 +2221,12 @@ function DecisionQueue({
     extraHeaderTools,
     menuItems: reviewMenuItems,
     banners: paneBanners,
-    emptyMessage: emptyFilterMessage(session.filter, session.searchQuery),
+    emptyMessage: filters.length
+      ? t("review.queue.noFilteredRows")
+      : emptyFilterMessage(session.filter, session.searchQuery),
     onShowAll:
-      session.filter !== "all" || session.searchQuery.trim().length > 0
+      !filters.length &&
+      (session.filter !== "all" || session.searchQuery.trim().length > 0)
         ? () => {
             session.setFilter("all");
             session.setSearchQuery("");
@@ -2333,23 +2369,25 @@ function DecisionQueue({
         />
       ) : itemsArtifactRef ? (
         withRelatedCandidates(
-          <UseTableChrome>
-            <TableArtifactRenderer
-              artifact={{
-                artifact_id: itemsArtifactRef.artifact_id,
-                content_url: null,
-              }}
-              mode="table"
-              presentation="inspector"
-              review={tableReviewOverlay}
-              visibleColumns={pane.visibleColumns ?? null}
-              onVisibleColumnsChange={
-                onSetPaneColumns
-                  ? (columns) => onSetPaneColumns(pane.id, columns)
-                  : undefined
-              }
-            />
-          </UseTableChrome>,
+          <TableFiltersContext value={paneFilters}>
+            <UseTableChrome>
+              <TableArtifactRenderer
+                artifact={{
+                  artifact_id: itemsArtifactRef.artifact_id,
+                  content_url: null,
+                }}
+                mode="table"
+                presentation="inspector"
+                review={tableReviewOverlay}
+                visibleColumns={pane.visibleColumns ?? null}
+                onVisibleColumnsChange={
+                  onSetPaneColumns
+                    ? (columns) => onSetPaneColumns(pane.id, columns)
+                    : undefined
+                }
+              />
+            </UseTableChrome>
+          </TableFiltersContext>,
         )
       ) : null}
     </PaneShell>

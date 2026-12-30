@@ -26,6 +26,8 @@ import { Notice } from "@/components/ui/notice";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 
+import { TableFiltersContext } from "./table/pane-filters";
+import { TableFilterBar } from "./table/TableFilterBar";
 import { useViewSessionPane } from "../presentation/view-session-context";
 import type { PaneChromeSlots } from "../presentation/chrome-types";
 import { usePaneChrome } from "../presentation/pane-chrome-context";
@@ -485,6 +487,20 @@ function TableArtifactRendererState({
     () => session?.filters ?? [],
     [session?.filters],
   );
+  // Review has already evaluated both sets against edited cells. Applying
+  // either to the stored values again would drop newly matching rows.
+  const paneFilters = React.useContext(TableFiltersContext);
+  const active = paneFilters?.active;
+  const conditions: Pick<TableQueryInput, "value_filters" | "session_filters"> =
+    {};
+  if (!review) {
+    if (active?.length) {
+      conditions.value_filters = active;
+      if (sessionFilters.length) conditions.session_filters = sessionFilters;
+    } else if (sessionFilters.length) {
+      conditions.value_filters = sessionFilters;
+    }
+  }
   const selectionKey =
     sessionTarget === null
       ? ""
@@ -541,18 +557,25 @@ function TableArtifactRendererState({
   const filterSignature = JSON.stringify([
     filterGroups,
     effectiveFilterSignature,
-    sessionFilters,
+    conditions,
     selectionKey,
   ]);
   const manualPage = requestedPage.filterSignature === filterSignature;
   const locateRow = sessionTarget !== null && !manualPage;
-  const hasPredicates = sessionFilters.length > 0 || filterGroups.length > 0;
+  const hasPredicates =
+    Boolean(conditions.value_filters) || filterGroups.length > 0;
   const requestOffset = manualPage ? requestedPage.offset : 0;
+  // The queue knows every matching index. Send only this page so large
+  // queues stay inside the query route's index limit.
+  const queuePage =
+    review && effectiveFilterRowIndices && !hasPredicates
+      ? effectiveFilterRowIndices.slice(requestOffset, requestOffset + pageSize)
+      : null;
   const interactionQuery: TableQueryInput | null =
     !emptyFilteredResult &&
     (hasPredicates || highlightGroups.length || effectiveFilterRowIndices)
       ? {
-          ...(sessionFilters.length ? { value_filters: sessionFilters } : {}),
+          ...conditions,
           ...(locateRow && hasPredicates
             ? { focus_row_index: sessionTarget }
             : {}),
@@ -560,13 +583,13 @@ function TableArtifactRendererState({
           highlight_groups: highlightGroups,
           ...(effectiveFilterRowIndices
             ? {
-                filter_row_indices: [...effectiveFilterRowIndices],
+                filter_row_indices: queuePage ?? [...effectiveFilterRowIndices],
                 ...(lineageFilterRows
                   ? { highlight_row_indices: [...lineageFilterRows] }
                   : {}),
               }
             : {}),
-          offset: requestOffset,
+          offset: queuePage ? 0 : requestOffset,
           limit: pageSize,
           ...(selectedColumnIds.length
             ? { column_ids: [...selectedColumnIds] }
@@ -575,7 +598,7 @@ function TableArtifactRendererState({
         }
       : null;
   const interactionQuerySignature = tableQuerySignature({
-    ...(sessionFilters.length ? { value_filters: sessionFilters } : {}),
+    ...conditions,
     ...(interactionQuery?.focus_row_index !== undefined
       ? { focus_row_index: interactionQuery.focus_row_index }
       : {}),
@@ -601,18 +624,32 @@ function TableArtifactRendererState({
     mutate: retryPage,
   } = useSWR(
     tableSchema && !emptyFilteredResult ? pageKey : null,
-    ([, workspaceId, artifactId, pageOffset]) =>
-      interactionQuery
-        ? queryArtifactTablePage(workspaceId, artifactId, interactionQuery)
-        : getArtifactTablePage(
-            workspaceId,
-            artifactId,
-            pageOffset,
-            pageSize,
-            selectedColumnIds,
-            TABLE_CELL_PREVIEW_CHARACTERS,
-          ),
-    { ...TABLE_CACHE, keepPreviousData: !session },
+    async ([, workspaceId, artifactId, pageOffset]) => {
+      if (interactionQuery) {
+        const result = await queryArtifactTablePage(
+          workspaceId,
+          artifactId,
+          interactionQuery,
+        );
+        if (queuePage && effectiveFilterRowIndices) {
+          return {
+            ...result,
+            offset: pageOffset,
+            total_rows: effectiveFilterRowIndices.length,
+          };
+        }
+        return result;
+      }
+      return getArtifactTablePage(
+        workspaceId,
+        artifactId,
+        pageOffset,
+        pageSize,
+        selectedColumnIds,
+        TABLE_CELL_PREVIEW_CHARACTERS,
+      );
+    },
+    { ...TABLE_CACHE, keepPreviousData: !session && !active?.length },
   );
   const offset =
     interactionQuery?.focus_row_index != null
@@ -975,6 +1012,14 @@ function TableArtifactRendererState({
   ]);
   const inPane = usePaneChrome(paneSlots);
 
+  const filterBar =
+    tableSchema && !canvas ? (
+      <TableFilterBar
+        columns={tableSchema.columns}
+        observed={sessionFilters}
+        linked={lineageFilterRows !== null}
+      />
+    ) : null;
   if (!page) {
     const loadFailed = Boolean(tableSchemaError || pageError);
     if (canvas && !loadFailed) {
@@ -989,6 +1034,7 @@ function TableArtifactRendererState({
           canvas || inPane ? s.tableCanvasLoading : null,
         )}
       >
+        {filterBar}
         <Notice
           tone={loadFailed ? "danger" : "neutral"}
           action={
@@ -1313,6 +1359,7 @@ function TableArtifactRendererState({
       aria-busy={pageLoading || selectingRowIndex !== null}
       {...stylex.props(s.tablePreview, canvas || inPane ? s.tableCanvas : null)}
     >
+      {filterBar}
       {review?.banners ? (
         <div {...stylex.props(s.tableReviewBanners)}>{review.banners}</div>
       ) : null}
@@ -2057,7 +2104,9 @@ function TableArtifactRendererState({
                     >
                       <div {...stylex.props(s.tableEmptyMessage)}>
                         <div>
-                          {emptyFilteredResult
+                          {emptyFilteredResult ||
+                          hasPredicates ||
+                          lineageFilterRows !== null
                             ? (review?.emptyMessage ?? "No matching rows")
                             : page.columns.length
                               ? "This table has no rows"

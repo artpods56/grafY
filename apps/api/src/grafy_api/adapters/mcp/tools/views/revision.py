@@ -149,16 +149,13 @@ def _revised(view: ProjectView, operation: Revision) -> ProjectView:
                 changes["source"] = _patched_tool(
                     pane.model_copy(update=changes), operation.tool
                 )
-            for name in ("mode", "sync_mode", "visible_columns"):
+            for name in ("mode", "sync_mode", "visible_columns", "filters"):
                 if name in operation.model_fields_set:
-                    value = getattr(operation, name)
-                    changes[name] = (
-                        tuple(value) if name == "visible_columns" and value else value
-                    )
+                    changes[name] = getattr(operation, name)
             if not changes:
                 raise ToolError(
                     "update_pane changed nothing; send source, tool, mode, "
-                    "sync_mode or visible_columns"
+                    "sync_mode, visible_columns or filters"
                 )
             try:
                 updated = GraphPresentationViewPane.model_validate(

@@ -53,6 +53,7 @@ from grafy_api.features.library.folders import LibraryFoldersService
 from grafy_api.features.library.service import LibraryService
 from grafy_api.features.renders.service import HeadlessRenderService
 from grafy_api.features.reviews.service import ReviewService
+from grafy_api.features.reviews.table_page import ReviewTablePages
 from grafy_api.features.runs.node_runner import NodeComputationRunnerFactory
 from grafy_api.features.uploads.contracts import UploadServiceConfig
 from grafy_api.features.uploads.service import UploadService
@@ -320,6 +321,7 @@ def build_workbench_components(
         library=library,
         library_folders=library_folders,
         renders=HeadlessRenderService(
+            reviews=ReviewTablePages(artifact_tables, resolved_storage),
             content=artifact_content,
             tables=artifact_tables,
             geo=artifact_geo,

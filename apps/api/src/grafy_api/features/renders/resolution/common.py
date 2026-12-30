@@ -1,15 +1,19 @@
 """Shared resolution protocols, results, and small lookup helpers."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactRef
+from grafy_core.contracts.value_filters import ArtifactValueFilter
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import CanvasCard
 from grafy_core.kernel.instances import InstanceKey
+from grafy_core.kernel.project import CanvasDocument
 from grafy_core.kernel.results import StoredResult
 
+from grafy_api.features.artifacts.tables.contracts import TableQueryPage
 from grafy_api.features.runs.contracts import InstanceStateSnapshot
 from grafy_api.features.view_sessions.contracts import ViewInspection, ViewSessionPane
 
@@ -17,7 +21,11 @@ from grafy_api.features.renders.draw import panes as draw
 
 
 class InstanceResultReader(Protocol):
-    """The one Run-service call a render needs: an instance's latest result."""
+    """Resolve the current result of a pane or a wired review input."""
+
+    async def instance_states(
+        self, *, workspace_id: UUID, project_id: UUID
+    ) -> list[InstanceStateSnapshot]: ...
 
     async def instance_result(
         self,
@@ -26,6 +34,21 @@ class InstanceResultReader(Protocol):
         project_id: UUID,
         key: InstanceKey,
     ) -> tuple[InstanceStateSnapshot, StoredResult | None]: ...
+
+
+class ReviewPages(Protocol):
+    async def page(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        canvas: CanvasDocument,
+        node_id: str,
+        runs: InstanceResultReader | None,
+        filters: Sequence[ArtifactValueFilter],
+        focus: int | None,
+        limit: int,
+    ) -> TableQueryPage | None: ...
 
 
 def first_ref(value: ArtifactOutputValue | None) -> ArtifactRef | None:

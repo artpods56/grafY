@@ -118,7 +118,7 @@ class ReviewReader:
     async def inputs(
         self,
         *,
-        runs: RunResults,
+        runs: RunResults | None,
         workspace_id: UUID,
         project_id: UUID,
         canvas: CanvasDocument,
@@ -133,7 +133,7 @@ class ReviewReader:
             edge = _input_edge(canvas, node.id, port)
             if origin is not None:
                 value = origin.value
-            elif edge is not None:
+            elif edge is not None and runs is not None:
                 if edge.from_node not in results:
                     results[edge.from_node] = await self._upstream_result(
                         runs,

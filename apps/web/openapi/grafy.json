@@ -980,7 +980,10 @@
               "lte",
               "gt",
               "gte",
-              "in"
+              "in",
+              "not_in",
+              "is_empty",
+              "is_not_empty"
             ],
             "title": "Op",
             "type": "string"
@@ -997,6 +1000,9 @@
                 "maxItems": 64,
                 "minItems": 1,
                 "type": "array"
+              },
+              {
+                "type": "null"
               }
             ],
             "title": "Value"
@@ -1004,8 +1010,7 @@
         },
         "required": [
           "column",
-          "op",
-          "value"
+          "op"
         ],
         "title": "ArtifactValueFilter",
         "type": "object"
@@ -5951,6 +5956,22 @@
       "GraphPresentationViewPane": {
         "additionalProperties": false,
         "properties": {
+          "filters": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ArtifactValueFilter"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Table conditions combined with AND. Omit value for is_empty and is_not_empty.",
+            "title": "Filters"
+          },
           "id": {
             "maxLength": 255,
             "minLength": 1,
@@ -15042,6 +15063,15 @@
             "minimum": 0.0,
             "title": "Offset",
             "type": "integer"
+          },
+          "session_filters": {
+            "description": "Additional conditions from a followed View session, combined with AND.",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactValueFilter"
+            },
+            "maxItems": 8,
+            "title": "Session Filters",
+            "type": "array"
           },
           "value_filters": {
             "items": {

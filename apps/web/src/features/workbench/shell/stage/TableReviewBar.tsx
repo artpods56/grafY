@@ -132,8 +132,10 @@ export function isReviewComplete(
   counts: DecisionQueueCounts,
   filter: DecisionQueueFilter,
   searchQuery: string,
+  columnFiltered = false,
 ): boolean {
-  if (filter !== "pending" || searchQuery.trim() !== "") return false;
+  if (columnFiltered || filter !== "pending" || searchQuery.trim() !== "")
+    return false;
   return (
     counts.all > 0 &&
     counts.pending === 0 &&
@@ -596,6 +598,7 @@ const s = stylex.create({
 });
 
 export interface TableReviewBarProps {
+  readonly columnFiltered?: boolean;
   readonly compact?: boolean;
   readonly filter: DecisionQueueFilter;
   readonly counts: DecisionQueueCounts;
@@ -1220,6 +1223,7 @@ function HandBackControl({
 }
 
 export function TableReviewBar({
+  columnFiltered,
   filter,
   counts,
   onFilterChange,
@@ -1263,7 +1267,12 @@ export function TableReviewBar({
       ? t("review.queue.saveUpdate")
       : t("review.queue.save");
   // Nothing is left to decide: the per-row tools give way, and the meter says so.
-  const reviewComplete = isReviewComplete(counts, filter, searchQuery);
+  const reviewComplete = isReviewComplete(
+    counts,
+    filter,
+    searchQuery,
+    columnFiltered,
+  );
   const activeNote = activeItem?.decision?.note ?? "";
   const activeDecision = activeItem?.decision ?? null;
   const proposalStatus =

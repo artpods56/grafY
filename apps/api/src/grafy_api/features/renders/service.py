@@ -32,7 +32,10 @@ from grafy_api.features.renders.models import (
 from grafy_api.features.renders.render_canvas import RenderCanvas
 from grafy_api.features.renders.render_pane import RenderPane
 from grafy_api.features.renders.render_view import RenderView
-from grafy_api.features.renders.resolution.common import InstanceResultReader
+from grafy_api.features.renders.resolution.common import (
+    InstanceResultReader,
+    ReviewPages,
+)
 from grafy_api.features.renders.resolution.service import RenderResolution
 from grafy_api.features.renders.resolution.wms import UnderlayLimits
 
@@ -43,6 +46,7 @@ class HeadlessRenderService:
     def __init__(
         self,
         *,
+        reviews: ReviewPages | None = None,
         content: ArtifactContentService,
         tables: ArtifactTableService,
         geo: ArtifactGeoService,
@@ -65,6 +69,7 @@ class HeadlessRenderService:
             slots=slots,
         )
         self._resolution = RenderResolution(
+            reviews=reviews,
             content=content,
             tables=tables,
             geo=geo,

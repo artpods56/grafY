@@ -4,10 +4,15 @@ from pathlib import Path
 from typing import cast
 
 from grafy_api.features.artifacts.contracts import ArtifactValueFilter
+from grafy_core.domain.graph_documents import (
+    GraphPresentationViewPane,
+    GraphPresentationViewPaneSourceDecisionQueue,
+)
 from grafy_api.features.renders.models import (
     MAX_GEO_FEATURES_DRAWN,
     MAX_TABLE_ROWS_DRAWN,
     PaneRenderMeta,
+    ViewRenderMeta,
 )
 from grafy_api.features.view_sessions.contracts import (
     ViewSessionCandidate,
@@ -383,3 +388,78 @@ async def test_fallback_panes_never_crash(tmp_path: Path) -> None:
     assert meta.source_kind == "flow"
     assert meta.content_kind == "flow"
     assert non_uniform(decode(render.png))
+
+
+async def test_saved_filters_intersect_session_before_pagination(
+    tmp_path: Path,
+) -> None:
+    harness = make_service(tmp_path)
+    await seed_table(harness.uow, harness.storage, rows=100)
+    view = view_of(harness.document, "view-main")
+    pane = pane_of(view, "table-pane").model_copy(
+        update={
+            "filters": (ArtifactValueFilter(column="pop", op="gte", value=1090),),
+            "visible_columns": ("name",),
+        }
+    )
+    view = view.model_copy(update={"panes": (pane, *view.panes[1:])})
+    inspection = make_inspection(
+        view,
+        patches=(
+            ViewSessionPanePatch(
+                pane_id=pane.id,
+                filters=(ArtifactValueFilter(column="pop", op="lt", value=1094),),
+            ),
+        ),
+    )
+
+    render = await harness.service.render_view(
+        access=OWNER_ACCESS,
+        project_id=PROJECT_ID,
+        document=harness.document,
+        view=view,
+        width=960,
+        height=640,
+        inspection=inspection,
+    )
+
+    assert isinstance(render.meta, ViewRenderMeta)
+    table = next(p for p in render.meta.panes if p.pane_id == pane.id)
+    assert table.summary == "4 rows"
+    assert table.filter_count == 2
+
+
+async def test_filtered_decision_queue_renders_its_wired_table(tmp_path: Path) -> None:
+    harness = make_service(tmp_path)
+    await seed_table(harness.uow, harness.storage, rows=100)
+    document = harness.document
+    first, second = document.nodes[:2]
+    node = second.model_copy(
+        update={
+            "operator_id": "table.apply_decisions",
+            "config": {"key_column": "name"},
+        }
+    )
+    edge = document.edges[0].model_copy(update={"to_port": "items"})
+    document = document.model_copy(update={"nodes": (first, node), "edges": (edge,)})
+    view = view_of(document, "view-out")
+    pane = GraphPresentationViewPane(
+        id="out-pane",
+        source=GraphPresentationViewPaneSourceDecisionQueue(node_id=node.id),
+        filters=(ArtifactValueFilter(column="pop", op="gt", value=1097),),
+    )
+
+    render = await harness.service.render_pane(
+        access=OWNER_ACCESS,
+        project_id=PROJECT_ID,
+        document=document,
+        view=view,
+        pane=pane,
+        width=640,
+        height=480,
+        instance_results=FakeRuns({"a": table_result()}),
+    )
+
+    assert isinstance(render.meta, PaneRenderMeta)
+    assert render.meta.content_kind == "table"
+    assert render.meta.summary == "2 rows"

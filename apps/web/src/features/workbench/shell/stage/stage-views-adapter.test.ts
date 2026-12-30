@@ -769,3 +769,37 @@ describe("live-tool pane source", () => {
     );
   });
 });
+
+it("round-trips separate queue and result conditions and detects clearing", () => {
+  const queue = { kind: "decision-queue", nodeId: "review" } as const;
+  const view = pairView({
+    coordinator: queue,
+    panes: {
+      pa: {
+        id: "pa",
+        source: MATCH,
+        filters: [{ column: "longitude", op: "is_empty" }],
+      },
+      pb: {
+        id: "pb",
+        source: queue,
+        filters: [
+          { column: "status", op: "in", value: ["picked", "approved"] },
+        ],
+      },
+    },
+  });
+
+  const saved = stageViewToPresentation(view, "Filtered", {
+    id: "view-filtered",
+  })!;
+  const opened = presentationToStageView(saved).view;
+
+  expect(opened.panes).toEqual(view.panes);
+  expect(savedViewHasUnsavedChanges(saved, opened)).toBe(false);
+  const cleared = {
+    ...opened,
+    panes: { ...opened.panes, pb: { id: "pb", source: queue } },
+  };
+  expect(savedViewHasUnsavedChanges(saved, cleared)).toBe(true);
+});

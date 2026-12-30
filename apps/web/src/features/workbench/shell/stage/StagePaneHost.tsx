@@ -24,6 +24,10 @@ import {
 } from "@/lib/api/artifacts";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import {
+  TableFiltersContext,
+  usePaneFilters,
+} from "../../artifacts/artifact-renderers/table/pane-filters";
 import { MAX_GRAPH_ARTIFACT_IDS } from "../../artifacts/selection-links/useStageLineageLinks";
 import type { ResultOrigin } from "../../artifacts/recognition-history";
 import { artifactTypeFor } from "../../artifacts/artifact-card";
@@ -1791,6 +1795,7 @@ function StageDataPaneHost({
   const mode = useStageMode();
   const useMode = mode === "use";
   const title = stagePaneTitle(pane, data, mode);
+  const filters = usePaneFilters(pane, useMode, data.onSetPaneFilters);
   const { onSplitBeside } = data;
   // Linking only means something once another pane is open to link to.
   const sync =
@@ -1878,14 +1883,16 @@ function StageDataPaneHost({
             : undefined
         }
       >
-        <PaneBody
-          pane={pane}
-          title={title}
-          active={meta.isActive}
-          mapEditOverlay={mapEditOverlay}
-          liveTools={useMode ? undefined : liveTools}
-          liveToolPane={useMode ? undefined : liveToolPane}
-        />
+        <TableFiltersContext value={filters}>
+          <PaneBody
+            pane={pane}
+            title={title}
+            active={meta.isActive}
+            mapEditOverlay={mapEditOverlay}
+            liveTools={useMode ? undefined : liveTools}
+            liveToolPane={useMode ? undefined : liveToolPane}
+          />
+        </TableFiltersContext>
       </ErrorBoundary>
     </PaneShell>
   );

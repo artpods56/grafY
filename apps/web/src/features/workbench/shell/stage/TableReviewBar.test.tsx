@@ -143,6 +143,7 @@ describe("isReviewComplete", () => {
     expect(isReviewComplete(done, "pending", "")).toBe(true);
     expect(isReviewComplete(done, "all", "")).toBe(false);
     expect(isReviewComplete(done, "pending", "Gor")).toBe(false);
+    expect(isReviewComplete(done, "pending", "", true)).toBe(false);
     expect(isReviewComplete({ ...done, pending: 1 }, "pending", "")).toBe(
       false,
     );

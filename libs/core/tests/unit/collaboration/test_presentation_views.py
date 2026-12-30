@@ -1266,3 +1266,29 @@ def test_live_tool_output_columns_reject_blank_and_overlong_ids(
         GraphPresentationViewPaneSourceLiveTool.model_validate(
             {"kind": "live-tool", "node_id": "lookup", field: column_id}
         )
+
+
+def test_pane_filters_survive_the_document_and_clear_to_none() -> None:
+    payload = _columns_pane("a", None).model_dump()
+    payload["filters"] = [
+        {"column": "status", "op": "in", "value": ["picked", "approved"]},
+        {"column": "longitude", "op": "is_empty"},
+    ]
+    pane = GraphPresentationViewPane.model_validate(payload)
+    document = _canvas(_view("filters", "Filters", root=_leaf("a"), panes=(pane,)))
+
+    reopened = CanvasDocument.model_validate_json(document.model_dump_json())
+    cleared = GraphPresentationViewPane.model_validate({**payload, "filters": []})
+
+    assert reopened == document
+    assert pane.filters and pane.filters[0].value == ("picked", "approved")
+    assert pane.filters[1].value is None
+    assert cleared.filters is None
+
+
+def test_pane_rejects_more_than_eight_filters() -> None:
+    payload = _columns_pane("a", None).model_dump()
+    payload["filters"] = [{"column": "name", "op": "is_not_empty"}] * 9
+
+    with pytest.raises(ValidationError, match="filters"):
+        GraphPresentationViewPane.model_validate(payload)

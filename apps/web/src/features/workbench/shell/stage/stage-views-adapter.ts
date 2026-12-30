@@ -87,6 +87,7 @@ export function stageViewToPresentation(
       mode: savedMode(pane),
       sync_mode: persistableSyncMode(options?.syncModes?.[pane.id]),
       visible_columns: savedVisibleColumns(pane),
+      ...(pane.filters?.length ? { filters: pane.filters } : {}),
     });
   }
   return bindViewResults(
@@ -118,6 +119,7 @@ export function presentationToStageView(saved: SavedPresentationView): {
       id: pane.id,
       source: candidates ? { ...source, role: "candidates" } : source,
       ...(pane.mode && !candidates ? { mode: pane.mode } : {}),
+      ...(pane.filters?.length ? { filters: pane.filters } : {}),
       ...(pane.visible_columns?.length
         ? { visibleColumns: pane.visible_columns }
         : {}),
@@ -147,7 +149,7 @@ export function canSaveStageView(view: StageView | null): boolean {
 
 /**
  * Whether the open Stage differs from the saved view it came from in anything
- * the view stores: layout, sources, modes, sync modes, pane columns or
+ * the view stores: layout, sources, modes, sync modes, pane columns, filters or
  * coordinator. Ratios compare to three places, so a drag that lands where it
  * started is no change.
  */
@@ -457,6 +459,11 @@ function canonicalView(view: SavedPresentationView): string {
           pane.mode ?? null,
           pane.sync_mode ?? null,
           pane.visible_columns ?? null,
+          pane.filters?.map(({ column, op, value }) => [
+            column,
+            op,
+            value ?? null,
+          ]) ?? [],
         ]
       : [paneId, null];
   });

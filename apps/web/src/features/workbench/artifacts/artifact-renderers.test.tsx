@@ -97,6 +97,11 @@ import type {
   GeoRenderDescriptor,
   TablePage,
 } from "@/lib/api";
+import {
+  TableFiltersContext,
+  usePaneFilters,
+} from "./artifact-renderers/table/pane-filters";
+import { ViewSessionPaneProvider } from "./presentation/view-session-context";
 import { TableArtifactRenderer } from "./artifact-renderers/table-renderer";
 import { TableColumnPicker } from "./artifact-renderers/table/column-picker";
 import type { PaneChromeSlots } from "./presentation/chrome-types";
@@ -1728,6 +1733,120 @@ describe("Table record lineage in a Stage pane", () => {
       ),
     ).toBe(false);
     await view.unmount();
+  });
+
+  it("combines a saved condition with an observed session and linked selection", async () => {
+    const fetchMock = stubTableFetch();
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const pane = {
+      id: "p",
+      filters: [{ column: "place", op: "is_not_empty" }],
+    } as const;
+    const observed = [
+      { column: "place", op: "contains", value: "Place" },
+    ] as const;
+    const interaction = stageInteraction({
+      lineageIncoming: lineage("filter", [3, 81]),
+    });
+    const save = vi.fn();
+    function Table() {
+      const filters = usePaneFilters(pane, false, save);
+      return (
+        <TableFiltersContext value={filters}>
+          <ViewSessionPaneProvider
+            value={{
+              pane_id: "p",
+              session_id: "s",
+              revision: 1,
+              selection: null,
+              viewport: null,
+              candidates: null,
+              filters: observed,
+            }}
+          >
+            <TableArtifactRenderer
+              artifact={TABLE_ARTIFACT}
+              mode="table"
+              interaction={interaction}
+            />
+          </ViewSessionPaneProvider>
+        </TableFiltersContext>
+      );
+    }
+
+    await act(async () =>
+      root.render(
+        <SWRConfig value={{ provider: () => new Map() }}>
+          <Table />
+        </SWRConfig>,
+      ),
+    );
+    await settle();
+
+    const call = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes("/table/query"),
+    );
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({
+      value_filters: pane.filters,
+      session_filters: observed,
+      filter_row_indices: [3, 81],
+    });
+    expect(container.textContent).toContain("Linked selection");
+    expect(container.textContent).toContain("Session · Place contains Place");
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Remove filter Place is not empty"]',
+        )!
+        .click(),
+    );
+
+    expect(save).toHaveBeenCalledWith("p", []);
+    await act(async () => root.unmount());
+  });
+
+  it("pages a filtered queue by matching position while keeping source indices", async () => {
+    const fetchMock = stubTableFetch();
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const indices = Array.from({ length: 60 }, (_, i) => 2 * i);
+
+    await act(async () =>
+      root.render(
+        <SWRConfig value={{ provider: () => new Map() }}>
+          <TableArtifactRenderer
+            artifact={TABLE_ARTIFACT}
+            mode="table"
+            review={{
+              activeRowIndex: 110,
+              visibleRowIndices: indices,
+              canEdit: false,
+              coordinateColumnIds: new Set(),
+              editableColumnIds: new Set(),
+              rowBySourceIndex: new Map(),
+              subHeader: null,
+              cellEdit: { kind: "idle" },
+              dispatchCell: vi.fn(),
+              onSelectRow: vi.fn(),
+            }}
+          />
+        </SWRConfig>,
+      ),
+    );
+    await settle();
+
+    const call = fetchMock.mock.calls.findLast(([url]) =>
+      String(url).includes("/table/query"),
+    );
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({
+      filter_row_indices: indices.slice(50),
+      offset: 0,
+    });
+    expect(container.textContent).toContain("Place 110");
+    expect(container.textContent).toContain("51–60 of 60");
+    await act(async () => root.unmount());
   });
 
   it("asks only for the linked rows in Filter", async () => {

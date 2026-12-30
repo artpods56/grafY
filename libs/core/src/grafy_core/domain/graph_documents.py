@@ -23,6 +23,7 @@ from pydantic import (
 
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.artifacts.conversion_types import MAX_ARTIFACT_CONVERSION_HOPS
+from grafy_core.contracts.value_filters import MAX_VALUE_FILTERS, ArtifactValueFilter
 
 GraphIdentifier = Annotated[
     str,
@@ -642,6 +643,19 @@ class GraphPresentationViewPane(GraphValue):
         default=None,
         max_length=GRAPH_PRESENTATION_VIEW_VISIBLE_COLUMNS_MAX_COUNT,
     )
+
+    filters: tuple[ArtifactValueFilter, ...] | None = Field(
+        default=None,
+        max_length=MAX_VALUE_FILTERS,
+        description="Table conditions combined with AND. Omit value for is_empty and is_not_empty.",
+    )
+
+    @field_validator("filters")
+    @classmethod
+    def normalize_filters(
+        cls, value: tuple[ArtifactValueFilter, ...] | None
+    ) -> tuple[ArtifactValueFilter, ...] | None:
+        return value or None
 
     @field_validator("mode", mode="before")
     @classmethod

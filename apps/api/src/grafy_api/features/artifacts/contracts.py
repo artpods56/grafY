@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Literal, Self, cast
+from typing import cast
 from uuid import UUID
 
 from grafy_core.artifacts import (
@@ -15,6 +15,9 @@ from grafy_core.artifacts import (
 )
 from grafy_core.spatial.contracts import GeoFeatureCollection
 from grafy_core.contracts.table import TABLE_DATA
+from grafy_core.contracts.value_filters import (
+    ArtifactValueFilter as ArtifactValueFilter,
+)
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -24,7 +27,6 @@ from pydantic import (
     StrictInt,
     StrictStr,
     field_validator,
-    model_validator,
 )
 
 from grafy_api.shared.http_models import ApiResponse
@@ -121,32 +123,6 @@ class ArtifactExactMatchRow(BaseModel):
                     "and at most 255 characters"
                 )
         return values
-
-
-type FilterScalar = (
-    Annotated[StrictStr, Field(max_length=1024)] | StrictInt | StrictFloat | StrictBool
-)
-
-
-class ArtifactValueFilter(BaseModel):
-    """One typed comparison on a stored column or feature property."""
-
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-    column: StrictStr = Field(min_length=1, max_length=255)
-    op: Literal["eq", "ne", "contains", "lt", "lte", "gt", "gte", "in"]
-    value: (
-        FilterScalar | Annotated[list[FilterScalar], Field(min_length=1, max_length=64)]
-    )
-
-    @model_validator(mode="after")
-    def check_operand(self) -> Self:
-        if (self.op == "in") != isinstance(self.value, list):
-            raise ValueError("Only 'in' takes a list of values")
-        if self.op == "contains" and not isinstance(self.value, str):
-            raise ValueError("'contains' needs a string")
-        if self.op in {"lt", "lte", "gt", "gte"} and isinstance(self.value, bool):
-            raise ValueError("Ordering needs a number or a string")
-        return self
 
 
 @dataclass(frozen=True, slots=True)

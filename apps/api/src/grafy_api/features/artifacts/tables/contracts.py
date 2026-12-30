@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from grafy_core.artifacts import ArtifactRef
+from grafy_core.contracts.value_filters import MAX_VALUE_FILTERS
 from grafy_core.contracts.table import TableIdentityHint, TablePage, TableValueType
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
@@ -140,7 +141,14 @@ class TableExactMatchGroup(BaseModel):
 class TableQueryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    value_filters: list[ArtifactValueFilter] = Field(default_factory=list, max_length=8)
+    value_filters: list[ArtifactValueFilter] = Field(
+        default_factory=list, max_length=MAX_VALUE_FILTERS
+    )
+    session_filters: list[ArtifactValueFilter] = Field(
+        default_factory=list,
+        max_length=MAX_VALUE_FILTERS,
+        description="Additional conditions from a followed View session, combined with AND.",
+    )
     focus_row_index: StrictInt | None = Field(
         default=None,
         ge=0,

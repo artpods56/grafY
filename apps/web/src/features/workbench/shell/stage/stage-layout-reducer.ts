@@ -98,6 +98,11 @@ export type StageAction =
       readonly mode: string | null;
     }
   | {
+      readonly kind: "set_pane_filters";
+      readonly paneId: string;
+      readonly filters: NonNullable<StagePane["filters"]>;
+    }
+  | {
       readonly kind: "set_pane_columns";
       readonly paneId: string;
       readonly visibleColumns: readonly string[] | null;
@@ -258,6 +263,19 @@ export function reduceStage(
       return setPaneSource(state, action.paneId, action.source, exec);
     case "set_pane_mode":
       return setPaneMode(state, action.paneId, action.mode);
+    case "set_pane_filters": {
+      const view = state.view;
+      const pane = view?.panes[action.paneId];
+      if (!view || !pane) return state;
+      const { filters: _previous, ...rest } = pane;
+      const next = action.filters.length
+        ? { ...rest, filters: action.filters }
+        : rest;
+      return {
+        ...state,
+        view: { ...view, panes: { ...view.panes, [pane.id]: next } },
+      };
+    }
     case "set_pane_columns":
       return setPaneColumns(state, action.paneId, action.visibleColumns);
     case "swap_panes":
@@ -525,7 +543,8 @@ function setPaneSource(
     sameLiveToolTarget(pane.source, source) &&
     pane.source.outputPort === source.outputPort;
   const updated = { ...pane, source };
-  const nextPane = sameTable ? updated : withoutVisibleColumns(updated);
+  const { filters: _filters, ...reset } = withoutVisibleColumns(updated);
+  const nextPane = sameTable ? updated : reset;
   return replaceView(
     state,
     { ...view, panes: { ...view.panes, [paneId]: nextPane } },
