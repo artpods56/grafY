@@ -210,6 +210,15 @@ determines their numbering, so rename them at the source if they can swap.
   that opens or focuses the Stage `Data flow` tile (docked full-width at the
   bottom when opened from the menu). Manual `SelectionLink` bindings remain for
   unrelated datasets without shared execution lineage.
+- **Table conditions.** A Named View can store up to eight column conditions
+  per pane. All must match, together with any filters from a followed session
+  and any linked row restriction. The query keeps original row indices, even
+  when filtering on a hidden column. Review checks the cells after applying
+  candidate picks, field edits and pins, then uses the matching indices for
+  both the table and navigation. Headless renders see committed decisions.
+  Changes in Use stay local and reopening the View restores its conditions.
+  Empty means null or blank text. Both `ne` and `not_in` include null because
+  comparison operands cannot be null.
 - **Contextual Split, `Data flow` Stage tile & pane rearrangement:** Stage holds
   up to 8 panes (Split buttons stay visible and disable with a tooltip at the
   ceiling). Clicking Split opens an ephemeral `chooser` pane (omitted from

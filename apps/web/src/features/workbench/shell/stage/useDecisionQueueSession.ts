@@ -17,9 +17,11 @@ import {
 import { listReviewDecisions, submitReviewDecisions } from "@/lib/api/reviews";
 import { fetchArtifactJsonPayload } from "@/lib/api/artifacts";
 
+import type { ArtifactValueFilter } from "@/lib/api/contract";
 import { ApiError } from "@/lib/api/client";
 import { t } from "@/lib/i18n";
 import { parseLosslessJson } from "@/lib/lossless-json";
+import { matchesFilters } from "../../artifacts/artifact-renderers/table/value-filters";
 import type {
   GeoMapDecidedPin,
   GeoMapEditOverlay,
@@ -44,6 +46,7 @@ import {
   type QueueEvidence,
   buildMapEditOverlayForItem,
   filterItems,
+  countItems,
   parseDecisionQueueConfig,
   parseTablePayload,
   resolveColumnId,
@@ -96,6 +99,7 @@ export interface DecisionOriginInput {
 }
 
 export interface UseDecisionQueueSessionInput {
+  readonly filters?: readonly ArtifactValueFilter[];
   readonly workspaceId: string;
   readonly projectId?: string | null;
   readonly graphId?: string | null;
@@ -548,16 +552,32 @@ export function useDecisionQueueSession(
       ? EMPTY_ROWS
       : queueRows(loadedTable, config, edit, remote.evidence, relatedIndex);
   const items = model.items;
+  const matchingRows = React.useCallback(
+    (rows: readonly DecisionQueueItem[]) => {
+      const filters = input.filters;
+      if (!filters?.length) return rows;
+      return rows.filter((item) =>
+        matchesFilters(shownCells(item, item.reflected), filters),
+      );
+    },
+    [input.filters],
+  );
+  const matching = matchingRows(items);
+  const counts = matching === items ? model.counts : countItems(matching);
   // A fully proposed batch still needs human review. Keep an explicit filter.
   const shownUi =
     !scopedUi.filterChosen &&
     scopedUi.filter === "pending" &&
-    model.counts.pending === 0 &&
-    (model.counts.proposed > 0 || model.counts.handback > 0)
+    counts.pending === 0 &&
+    (counts.proposed > 0 || counts.handback > 0)
       ? { ...scopedUi, filter: "all" as const }
       : scopedUi;
   if (shownUi !== ui) setUi(shownUi);
-  const visibleItems = filterItems(items, shownUi.filter, shownUi.searchQuery);
+  const visibleItems = filterItems(
+    matching,
+    shownUi.filter,
+    shownUi.searchQuery,
+  );
   // The queue is never left without a record while it has one to show, so a
   // decision that moves a row out of the filter hands it to the next row. The
   // render-phase sync is the one the remote hydration already uses.
@@ -714,8 +734,12 @@ export function useDecisionQueueSession(
   const visibleFromRef = React.useCallback(() => {
     const currentUi = uiRef.current;
     const rows = rowsFor(sessionRef.current.edit);
-    return filterItems(rows.items, currentUi.filter, currentUi.searchQuery);
-  }, [rowsFor]);
+    return filterItems(
+      matchingRows(rows.items),
+      currentUi.filter,
+      currentUi.searchQuery,
+    );
+  }, [matchingRows, rowsFor]);
 
   const selectKey = React.useCallback(
     (key: string | null) => {
@@ -1053,7 +1077,7 @@ export function useDecisionQueueSession(
     visibleItems,
     activeItem,
     activeIndex,
-    counts: model.counts,
+    counts,
     orphanKeys: useMode ? [] : model.orphanKeys,
     dirtyCount,
     saving: edit.saving,

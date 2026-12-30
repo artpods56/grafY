@@ -431,7 +431,9 @@ export function filterItems(
   return filtered;
 }
 
-function countItems(items: readonly DecisionQueueItem[]): DecisionQueueCounts {
+export function countItems(
+  items: readonly DecisionQueueItem[],
+): DecisionQueueCounts {
   let pending = 0;
   let proposed = 0;
   let handback = 0;

@@ -3,6 +3,7 @@ from hashlib import sha256
 from uuid import UUID, uuid5
 
 from grafy_core.contracts.artifacts import TEXT_VALUE
+from grafy_core.contracts.value_filters import matches_value as _matches_value
 from grafy_core.artifacts import ArtifactObject, ArtifactRef, JsonObject
 from grafy_core.domain.errors import ObjectAlreadyExistsError
 from grafy_core.ports.artifacts import UnitOfWorkPort
@@ -38,40 +39,6 @@ def _table_row_matches_group(
         )
         for candidate in group.rows
     )
-
-
-def _matches_value(actual: TableValue, predicate: ArtifactValueFilter) -> bool:
-    expected = predicate.value
-    if isinstance(expected, list):
-        return any(_scalar_equal(actual, candidate) for candidate in expected)
-    if predicate.op == "eq":
-        return _scalar_equal(actual, expected)
-    if predicate.op == "ne":
-        return not _scalar_equal(actual, expected)
-    if predicate.op == "contains":
-        return (
-            isinstance(actual, str) and isinstance(expected, str) and expected in actual
-        )
-    if isinstance(actual, bool) or isinstance(expected, bool):
-        return False
-    if isinstance(actual, str) and isinstance(expected, str):
-        less = actual < expected
-    elif isinstance(actual, int | float) and isinstance(expected, int | float):
-        less = actual < expected
-    else:
-        return False
-    if predicate.op == "lt":
-        return less
-    if predicate.op == "lte":
-        return less or actual == expected
-    if predicate.op == "gt":
-        return not less and actual != expected
-    return not less
-
-
-def _scalar_equal(actual: TableValue, expected: str | int | float | bool) -> bool:
-    # JSON numbers compare across 3 and 3.0, but a checkbox never matches 1.
-    return isinstance(actual, bool) == isinstance(expected, bool) and actual == expected
 
 
 class ArtifactTableService:

@@ -162,6 +162,7 @@ export const review = {
   "review.queue.originalCoordinates": "original coordinates",
   "review.queue.recordName": "Record name",
   "review.queue.noMatches": 'No rows match "{query}".',
+  "review.queue.noFilteredRows": "No rows match the current filters.",
   "review.queue.allReviewed": "All rows have been reviewed.",
   "review.queue.noProposals": "No agent proposals to review.",
   "review.queue.noHandbacks": "Nothing handed back to the agent.",

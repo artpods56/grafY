@@ -1223,6 +1223,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       onReplaceCardArtifact: replaceArtifactCardRef,
       onPickServiceEngine: pickEngineFor,
       onSetPaneColumns: stageSession.setPaneColumns,
+      onSetPaneFilters: stageSession.setPaneFilters,
     }),
     [
       adoptPaneArtifact,
@@ -1236,6 +1237,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       splitBeside,
       stageSession.patchLiveToolSource,
       stageSession.setPaneColumns,
+      stageSession.setPaneFilters,
       updateConfig,
       updateConfigPatch,
     ],
@@ -1691,6 +1693,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           onSplitPane={stageSession.splitPane}
           onSplitRoot={stageSession.splitRoot}
           onSetPaneColumns={stageSession.setPaneColumns}
+          onSetPaneFilters={stageSession.setPaneFilters}
           onClosePane={(paneId) =>
             decisionLeave.request({
               kind: "closePane",

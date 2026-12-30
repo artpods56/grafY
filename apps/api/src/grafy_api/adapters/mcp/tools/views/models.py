@@ -2,6 +2,7 @@
 
 from typing import Annotated, Any, Literal, Self
 
+from grafy_core.contracts.value_filters import MAX_VALUE_FILTERS, ArtifactValueFilter
 from grafy_core.domain.graph_documents import (
     GRAPH_PRESENTATION_VIEW_MAX_PANES,
     GraphIdentifier,
@@ -102,7 +103,7 @@ class AddPane(ToolModel):
 
 class UpdatePane(ToolModel):
     """Change one pane. Only the fields you send change; null clears `mode`,
-    `sync_mode` or `visible_columns`."""
+    `sync_mode`, `visible_columns` or `filters`."""
 
     op: Literal["update_pane"]
     pane_id: GraphIdentifier
@@ -112,6 +113,9 @@ class UpdatePane(ToolModel):
     mode: str | None = None
     sync_mode: GraphPresentationViewSyncMode | None = None
     visible_columns: list[GraphPresentationViewColumnId] | None = None
+    filters: list[ArtifactValueFilter] | None = Field(
+        default=None, max_length=MAX_VALUE_FILTERS
+    )
     tool: LiveToolPatch | None = Field(
         default=None, description="Patch a live-tool pane's binding"
     )

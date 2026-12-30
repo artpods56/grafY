@@ -132,6 +132,10 @@ export interface StagePaneData extends Pick<
   readonly stagePanes?: Readonly<Record<string, StagePane>>;
   /** Live Stage context for any `Data flow` tile (`kind: "flow"`). */
   readonly flowContext?: StageFlowPaneContext;
+  readonly onSetPaneFilters?: (
+    paneId: string,
+    filters: NonNullable<StagePane["filters"]>,
+  ) => void;
   /** Saves a table pane's ordered visible columns on the open Stage view. */
   readonly onSetPaneColumns?: (
     paneId: string,
@@ -187,6 +191,10 @@ export interface StagePaneActions {
     options?: ReplaceArtifactOptions,
   ) => ReplaceArtifactResult;
   readonly onPickServiceEngine?: (nodeId: string, portName: string) => void;
+  readonly onSetPaneFilters?: (
+    paneId: string,
+    filters: NonNullable<StagePane["filters"]>,
+  ) => void;
   readonly onSetPaneColumns?: (
     paneId: string,
     visibleColumns: readonly string[] | null,
@@ -273,6 +281,7 @@ export function useStagePaneData(): StagePaneData {
       // The table reads its saved column list only while controlled. Keep
       // that list authoritative without changing the authored layout.
       onSetPaneColumns: () => undefined,
+      onSetPaneFilters: undefined,
     };
   }, [mode, state, actions]);
 }

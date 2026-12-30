@@ -37,6 +37,7 @@ export interface TableExactMatchGroupInput {
 }
 
 export interface TableQueryInput {
+  session_filters?: readonly ArtifactValueFilter[];
   value_filters?: readonly ArtifactValueFilter[];
   focus_row_index?: number;
   filter_groups: TableExactMatchGroupInput[];

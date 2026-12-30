@@ -6,6 +6,7 @@ import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactRef, SubmitReviewDecisionsResponse } from "@/lib/api";
+import type { ArtifactValueFilter } from "@/lib/api/contract";
 import { ApiError } from "@/lib/api/client";
 import { stringifyLosslessJson } from "@/lib/lossless-json";
 import {
@@ -107,6 +108,7 @@ function publish(id: string, decisions: Record<string, RecordDecision>) {
 }
 
 interface HarnessProps {
+  filters?: readonly ArtifactValueFilter[];
   decisionsId: string | null;
   relatedKeys?: string[][];
   useMode?: boolean;
@@ -119,6 +121,7 @@ interface HarnessProps {
 }
 
 function SessionProbe({
+  filters,
   decisionsId,
   useMode,
   canEdit = true,
@@ -132,6 +135,7 @@ function SessionProbe({
   onSession: (session: UseDecisionQueueSessionResult) => void;
 }) {
   const session = useDecisionQueueSession({
+    filters,
     workspaceId: "ws",
     projectId: "proj-1",
     graphId,
@@ -298,6 +302,62 @@ describe("useDecisionQueueSession", () => {
       })),
     };
   }
+
+  it("navigates and advances within the column-filtered queue even under All", async () => {
+    const harness = await mount({
+      decisionsId: null,
+      filters: [{ column: "seat_id", op: "eq", value: "a" }],
+    });
+    React.act(() => harness.session().setFilter("all"));
+
+    React.act(() => harness.session().selectNext());
+
+    expect(harness.session().activeItem?.key).toBe("a");
+    expect(harness.session().counts.all).toBe(1);
+
+    React.act(() => harness.session().approve());
+
+    expect(harness.session().activeItem?.key).toBe("a");
+    expect(harness.session().counts.verified).toBe(1);
+  });
+
+  it("applies column filters to drafts together with search and status", async () => {
+    const harness = await mount({
+      decisionsId: null,
+      filters: [{ column: "name", op: "eq", value: "Alpha" }],
+    });
+    React.act(() => harness.session().setFilter("all"));
+    React.act(() => harness.session().setSearchQuery("alp"));
+    expect(harness.session().activeItem?.key).toBe("a");
+
+    React.act(() => harness.session().editField("name", "Alpine"));
+
+    expect(harness.session().visibleItems).toEqual([]);
+    expect(harness.session().activeItem).toBeNull();
+    expect(harness.session().dirtyCount).toBe(1);
+  });
+
+  it("rechecks the reflected cells after a related pick", async () => {
+    payloads.set("related", {
+      columns: [...itemsPayload.columns, candidateIdColumn],
+      rows: [{ ...rowA, name: "Chosen", candidate_id: "c1" }],
+    });
+    const harness = await mount({
+      decisionsId: null,
+      candidatesId: "related",
+      filters: [{ column: "name", op: "eq", value: "Alpha" }],
+    });
+    React.act(() => harness.session().setFilter("all"));
+    const candidate = relatedCandidateRows(
+      harness.session().related!.index!,
+      "a",
+    ).rows[0]!;
+
+    React.act(() => harness.session().pickRelatedCandidate(candidate));
+
+    expect(harness.session().visibleItems).toEqual([]);
+    expect(harness.session().items[0]?.reflected?.name).toBe("Chosen");
+  });
 
   it("submits only changed decisions, preserves server attribution and ignores older room echoes", async () => {
     const onSaved = vi.fn();

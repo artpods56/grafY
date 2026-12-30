@@ -240,10 +240,24 @@ class ArtifactTypeSpecResponse(BaseModel):
 class ArtifactValueFilter(BaseModel):
     model_config = ConfigDict(extra="forbid")
     column: Annotated[str, Field(min_length=1, max_length=255)]
-    op: Literal["eq", "ne", "contains", "lt", "lte", "gt", "gte", "in"]
+    op: Literal[
+        "eq",
+        "ne",
+        "contains",
+        "lt",
+        "lte",
+        "gt",
+        "gte",
+        "in",
+        "not_in",
+        "is_empty",
+        "is_not_empty",
+    ]
     value: (
-        FilterScalar | Annotated[list[FilterScalar], Field(min_length=1, max_length=64)]
-    )
+        FilterScalar
+        | Annotated[list[FilterScalar], Field(min_length=1, max_length=64)]
+        | None
+    ) = None
 
 
 class AssignProjectFolderRequest(BaseModel):
@@ -1206,6 +1220,7 @@ class GraphPresentationCardLayout(BaseModel):
 
 class GraphPresentationViewPane(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    filters: Annotated[list[ArtifactValueFilter], Field(max_length=8)] | None = None
     id: Annotated[str, Field(min_length=1, max_length=255)]
     mode: Annotated[str, Field(max_length=64)] | None = None
     source: Annotated[
@@ -3030,6 +3045,9 @@ class TableQueryRequest(BaseModel):
     limit: Annotated[int, Field(ge=1.0, le=100.0)] = 50
     max_cell_characters: Annotated[int, Field(ge=32.0, le=2000.0)] = 256
     offset: Annotated[int, Field(ge=0.0)] = 0
+    session_filters: Annotated[list[ArtifactValueFilter], Field(max_length=8)] = Field(
+        default_factory=list
+    )
     value_filters: Annotated[list[ArtifactValueFilter], Field(max_length=8)] = Field(
         default_factory=list
     )

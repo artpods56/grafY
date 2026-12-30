@@ -12,10 +12,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from grafy_core.contracts.value_filters import MAX_VALUE_FILTERS, ArtifactValueFilter
 from grafy_core.domain.errors import FailureKind, FailureSpec, GrafyCoreError
 from grafy_core.domain.graph_documents import ProjectView
-
-from grafy_api.features.artifacts.contracts import ArtifactValueFilter
 
 SESSION_TTL_SECONDS = 300
 type Identifier = Annotated[str, Field(min_length=1, max_length=255)]
@@ -101,7 +100,9 @@ class ViewSessionCandidates(ViewSessionResult):
 class ViewSessionPanePatch(SessionModel):
     pane_id: Identifier
     selection: ViewSessionSelection | None = None
-    filters: tuple[ArtifactValueFilter, ...] | None = Field(default=None, max_length=8)
+    filters: tuple[ArtifactValueFilter, ...] | None = Field(
+        default=None, max_length=MAX_VALUE_FILTERS
+    )
     viewport: Viewport | None = None
     candidates: ViewSessionResult | None = None
 

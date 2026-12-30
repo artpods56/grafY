@@ -16,15 +16,17 @@ from grafy_api.features.view_sessions.contracts import ViewInspection
 
 from grafy_api.features.renders.draw import panes as draw
 from grafy_api.features.renders.draw.composition import pane_body_size
-from grafy_api.features.renders.models import RenderRect
+from grafy_api.features.renders.models import RenderRect, MAX_TABLE_ROWS_DRAWN
 from grafy_api.features.renders.resolution.common import (
     InstanceResultReader,
+    ReviewPages,
     ResolvedPane,
     get_session_pane,
 )
 from grafy_api.features.renders.resolution.content import (
     ContentResolution,
     content_kind_of,
+    selected_rows,
 )
 from grafy_api.features.renders.resolution.geo import GeoResolution
 
@@ -32,9 +34,16 @@ from grafy_api.features.renders.resolution.geo import GeoResolution
 class PaneResolution:
     """Resolve one pane through composed content and geo resolvers."""
 
-    def __init__(self, *, content: ContentResolution, geo: GeoResolution) -> None:
+    def __init__(
+        self,
+        *,
+        content: ContentResolution,
+        geo: GeoResolution,
+        reviews: ReviewPages | None = None,
+    ) -> None:
         self._content = content
         self._geo = geo
+        self._reviews = reviews
 
     async def resolve_pane(
         self,
@@ -54,7 +63,9 @@ class PaneResolution:
         source = pane.source
         session_pane = get_session_pane(inspection, pane.id)
         selection = session_pane.selection if session_pane is not None else None
-        filters = session_pane.filters if session_pane is not None else ()
+        filters = (pane.filters or ()) + (
+            session_pane.filters if session_pane is not None else ()
+        )
         viewport = session_pane.viewport if session_pane is not None else None
         candidates = session_pane.candidates if session_pane is not None else None
         selected_count = len(selection.items) if selection is not None else 0
@@ -113,7 +124,35 @@ class PaneResolution:
         }:
             content_kind = source.kind
 
-        if content_kind == "table" and artifact is not None:
+        queue = None
+        if (
+            source.kind == "decision-queue"
+            and pane.mode != "candidates"
+            and self._reviews
+        ):
+            try:
+                queue = await self._reviews.page(
+                    workspace_id=access.workspace_id,
+                    project_id=project_id,
+                    canvas=document,
+                    node_id=source.node_id,
+                    runs=instance_results,
+                    filters=filters,
+                    focus=min(selected_rows(selection), default=None),
+                    limit=MAX_TABLE_ROWS_DRAWN,
+                )
+            except Exception:
+                # A missing input or invalid review must not break sibling panes.
+                queue = None
+        if queue is not None:
+            content_kind = "table"
+            body, truncated, summary = self._content.table_spec(
+                queue,
+                selection=selection,
+                filters=filters,
+                visible_columns=pane.visible_columns,
+            )
+        elif content_kind == "table" and artifact is not None:
             body, truncated, summary = await self._content.table_body(
                 artifact,
                 selection=selection,

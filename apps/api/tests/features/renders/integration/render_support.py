@@ -25,6 +25,7 @@ from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailSer
 from grafy_api.features.renders.contracts import ArtifactRegionViewService
 from grafy_api.features.renders.resolution.wms import UnderlayLimits
 from grafy_api.features.renders.service import HeadlessRenderService
+from grafy_api.features.reviews.table_page import ReviewTablePages
 from grafy_api.features.runs.contracts import InstanceStateSnapshot
 from grafy_api.features.view_sessions.contracts import (
     ViewInspection,
@@ -606,6 +607,7 @@ def make_service(
     source_views = ArtifactSourceViewService(uow, storage, images)
     thumbnails = ArtifactThumbnailService(uow, storage, images)
     service = HeadlessRenderService(
+        reviews=ReviewTablePages(tables, storage),
         content=content,
         tables=tables,
         geo=geo,
@@ -643,6 +645,20 @@ class FakeRuns:
 
     def __init__(self, results: dict[str, StoredResult]) -> None:
         self._results = results
+
+    async def instance_states(
+        self, *, workspace_id: UUID, project_id: UUID
+    ) -> list[InstanceStateSnapshot]:
+        return [
+            InstanceStateSnapshot(
+                key=InstanceKey(
+                    project_id=str(project_id), call_path=(), node_id=node_id
+                ),
+                state=InstanceState.FRESH,
+                fingerprint="fp",
+            )
+            for node_id in self._results
+        ]
 
     async def instance_result(
         self, *, workspace_id: UUID, project_id: UUID, key: InstanceKey

@@ -2766,9 +2766,9 @@ export interface components {
              * Op
              * @enum {string}
              */
-            readonly op: "eq" | "ne" | "contains" | "lt" | "lte" | "gt" | "gte" | "in";
+            readonly op: "eq" | "ne" | "contains" | "lt" | "lte" | "gt" | "gte" | "in" | "not_in" | "is_empty" | "is_not_empty";
             /** Value */
-            readonly value: components["schemas"]["FilterScalar"] | readonly components["schemas"]["FilterScalar"][];
+            readonly value?: components["schemas"]["FilterScalar"] | readonly components["schemas"]["FilterScalar"][] | null;
         };
         /** AssignProjectFolderRequest */
         readonly AssignProjectFolderRequest: {
@@ -4575,6 +4575,11 @@ export interface components {
         };
         /** GraphPresentationViewPane */
         readonly GraphPresentationViewPane: {
+            /**
+             * Filters
+             * @description Table conditions combined with AND. Omit value for is_empty and is_not_empty.
+             */
+            readonly filters?: readonly components["schemas"]["ArtifactValueFilter"][] | null;
             /** Id */
             readonly id: string;
             /** Mode */
@@ -7775,6 +7780,11 @@ export interface components {
              * @default 0
              */
             readonly offset: number;
+            /**
+             * Session Filters
+             * @description Additional conditions from a followed View session, combined with AND.
+             */
+            readonly session_filters?: readonly components["schemas"]["ArtifactValueFilter"][];
             /** Value Filters */
             readonly value_filters?: readonly components["schemas"]["ArtifactValueFilter"][];
         };

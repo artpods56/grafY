@@ -55,3 +55,44 @@ def test_a_filtered_page_can_be_opened_at_an_original_row(tmp_path: Path) -> Non
         )
 
         assert filtered.status_code == 422
+
+
+def test_empty_and_negative_conditions_intersect_with_session_rows(
+    tmp_path: Path,
+) -> None:
+    with stage_for(tmp_path, "empty-filter.sqlite3") as stage:
+        table = stage.ok(
+            "create_artifact",
+            {
+                "artifact_type": "table.data",
+                "payload": {
+                    "columns": [{"id": "name", "title": "Name", "value_type": "text"}],
+                    "rows": [
+                        {"name": value}
+                        for value in (None, "", " \t", "London", "Paris")
+                    ],
+                },
+            },
+            token=stage.editor_token,
+        )
+        api = TestSDK(stage.client)
+        query = wire.TableQueryRequest(
+            value_filters=[
+                wire.ArtifactValueFilter(column="name", op="is_empty"),
+                wire.ArtifactValueFilter(column="name", op="ne", value="Paris"),
+            ],
+            session_filters=[
+                wire.ArtifactValueFilter(column="name", op="not_in", value=[""])
+            ],
+            filter_row_indices=[0, 1, 2, 4],
+        )
+
+        page = api.artifacts.query_table_artifact_page(
+            workspace_id=stage.workspace.id,
+            artifact_id=table["artifact_id"],
+            headers={"Authorization": f"Bearer {stage.reader_token}"},
+            body=query,
+        )
+
+        assert page.data.row_indices == [0, 2]
+        assert page.data.total_rows == 2

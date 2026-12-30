@@ -6,6 +6,7 @@ import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { t } from "@/lib/i18n";
+import { pickSelectOption } from "@/components/ui/select.test-helpers";
 import type { ArtifactRef, TablePage } from "@/lib/api";
 import type { TableQueryInput } from "@/lib/api/artifacts";
 import {
@@ -567,6 +568,83 @@ afterEach(() => {
 });
 
 describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
+  it("adds a list, edits it to an empty check and clears it in Use", async () => {
+    mockArtifacts();
+    const stageView = queueView();
+    const { container } = mount({ stageView, useMode: true });
+    await settle(() => tableRows(container).length === 2);
+
+    await click(container, "Filter");
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    await pickSelectOption(
+      dialog.querySelectorAll('[role="combobox"]')[1]!,
+      "is one of",
+    );
+    await typeCell(
+      dialog.querySelector("input:not([aria-hidden]):not([type=hidden])")!,
+      "b, c",
+    );
+    await click(dialog, "Apply filter");
+    await settle(() => tableRows(container).length === 1);
+
+    expect(tableRows(container)[0]?.getAttribute("data-review-key")).toBe("b");
+    expect(stageView.panes.p0?.filters).toBeUndefined();
+
+    await click(container, "Edit filter Seat is one of b, c");
+    const editor = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    await pickSelectOption(
+      editor.querySelectorAll('[role="combobox"]')[1]!,
+      "is empty",
+    );
+    expect(
+      editor.querySelector("input:not([aria-hidden]):not([type=hidden])"),
+    ).toBeNull();
+    await click(editor, "Apply filter");
+    await settle(() => tableRows(container).length === 0);
+
+    expect(text(container)).toContain("No rows match the current filters.");
+    expect(text(container)).not.toContain("All rows have been reviewed.");
+
+    await click(container, "Clear filters");
+    await settle(() => tableRows(container).length === 2);
+
+    expect(positionLabel(container)).toBe("1 / 2");
+  });
+
+  it("keeps local Use toggles, the counter and original table indices in sync", async () => {
+    mockArtifacts();
+    const view = queueView();
+    const filters = [{ column: "name", op: "eq", value: "Beta" }] as const;
+    const stageView = {
+      ...view,
+      panes: { p0: { ...view.panes.p0!, filters } },
+    };
+    const { container } = mount({ stageView, useMode: true });
+    await settle(
+      () =>
+        positionLabel(container) === "1 / 1" &&
+        tableRows(container).length === 1,
+    );
+    expect(tableRows(container)[0]?.getAttribute("data-review-key")).toBe("b");
+    expect(api.queryArtifactTablePage.mock.calls.at(-1)?.[2]).toMatchObject({
+      filter_row_indices: [1],
+    });
+    expect(
+      api.queryArtifactTablePage.mock.calls.at(-1)?.[2],
+    ).not.toHaveProperty("value_filters");
+
+    await click(container, "Disable filter Name equals Beta");
+    await settle(() => tableRows(container).length === 2);
+
+    expect(positionLabel(container)).toBe("2 / 2");
+    expect(stageView.panes.p0.filters).toEqual(filters);
+
+    await click(container, "Restore saved");
+    await settle(() => tableRows(container).length === 1);
+
+    expect(positionLabel(container)).toBe("1 / 1");
+  });
+
   it("shows the catalog's keyboard guidance on editable Review cells", async () => {
     mockReviewColumn("text", "Full text", "Full…", true);
     const { container } = mount();
