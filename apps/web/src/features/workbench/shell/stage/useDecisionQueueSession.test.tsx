@@ -114,6 +114,7 @@ interface HarnessProps {
   useMode?: boolean;
   canEdit?: boolean;
   candidatesId?: string;
+  waitingFor?: "items" | "candidates";
   originId?: string;
   graphId?: string | null;
   onSaved?: () => void;
@@ -215,6 +216,7 @@ describe("useDecisionQueueSession", () => {
       const mounted = root;
       if (!mounted) return;
       api.listReviewDecisions.mockImplementation(async () => ({
+        waiting_for: props.waitingFor,
         items_artifact_id: "items-1",
         candidates_artifact_id: props.candidatesId ?? null,
         decisions_artifact_id: props.decisionsId,
@@ -302,6 +304,36 @@ describe("useDecisionQueueSession", () => {
       })),
     };
   }
+
+  it("holds an unsaved decision until the server can supply complete evidence", async () => {
+    const harness = await mount({ decisionsId: null });
+    await React.act(async () => harness.session().approve());
+    expect(harness.session().dirtyCount).toBe(1);
+
+    await React.act(async () =>
+      harness.render({ decisionsId: "changed", waitingFor: "candidates" }),
+    );
+    await settle(() => harness.session().waitingFor === "candidates");
+    await React.act(async () => harness.session().saveAll());
+
+    expect(harness.session().error).toBeNull();
+    expect(harness.session().items).toEqual([]);
+    expect(harness.session().dirtyCount).toBe(1);
+    expect(api.submitReviewDecisions).not.toHaveBeenCalled();
+
+    payloads.set("related", {
+      columns: [...itemsPayload.columns, candidateIdColumn],
+      rows: [{ ...rowA, candidate_id: "c1" }],
+    });
+    await React.act(async () =>
+      harness.render({ decisionsId: "changed", candidatesId: "related" }),
+    );
+    await settle(() => harness.session().items.length === 2);
+
+    expect(harness.session().waitingFor).toBeNull();
+    expect(harness.session().dirtyCount).toBe(1);
+    expect(harness.session().related?.index).not.toBeNull();
+  });
 
   it("navigates and advances within the column-filtered queue even under All", async () => {
     const harness = await mount({

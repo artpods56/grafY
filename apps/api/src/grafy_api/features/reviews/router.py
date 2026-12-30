@@ -178,12 +178,14 @@ async def list_review_decisions(
 ) -> ReviewDecisionsResponse:
     """The wired decisions table and the queue counts, optionally filtered.
 
-    ``counts`` always describes the full queue (the wired ``items`` table when
-    it is materialized, else the decisions rows); ``decisions`` holds the
-    recorded rows matching ``status`` and ``record_key``. A human decision with
-    changed evidence keeps its saved status and sets ``needs_review``. While its
-    item exists it matches pending, never verified or rejected. Omit the
-    status filter to inspect a decision whose item has disappeared.
+    ``waiting_for`` names a wired input that has no result yet. Until all
+    required tables are available, ``counts`` describes saved decisions only
+    and ``evidence_hashes`` is empty. Otherwise counts cover all live keys.
+    ``decisions`` holds saved rows matching ``status`` and ``record_key``.
+    A human decision with changed evidence keeps its saved status and sets
+    ``needs_review``. While its item exists it matches pending, never verified
+    or rejected. Omit the status filter to inspect a decision whose item
+    has disappeared.
     For the returned input artifact IDs, evidence_hashes maps each live key
     to its item hash and a hash per unique related candidate ID.
     """

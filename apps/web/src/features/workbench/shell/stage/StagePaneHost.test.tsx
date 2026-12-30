@@ -519,6 +519,74 @@ describe("StagePaneHost in Use", () => {
     expect(value.onSplitBeside).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["idle", "Not run yet", "Run"],
+    ["stale", "Not run yet", "Run"],
+    ["queued", "Queued", null],
+    ["running", "Running…", null],
+    ["failed", "Missing map layer", "Retry"],
+  ] as const)(
+    "shows a %s producer on an empty following card only in Edit",
+    (state, label, action) => {
+      const value = data({
+        cards: [{ ...cardNode, data: { ...cardNode.data, artifactRef: null } }],
+        cardEdges: [
+          {
+            id: "link-1",
+            source: step.id,
+            target: cardNode.id,
+            targetHandle: CARD_INPUT_HANDLE_ID,
+            data: { sourcePortName: "transcript" },
+          },
+        ],
+        instanceStates:
+          state === "idle"
+            ? {}
+            : {
+                [step.id]: {
+                  ...running,
+                  state,
+                  last_result_fingerprint: null,
+                  error_code: "step_reported",
+                  error_detail: { message: "Missing map layer" },
+                },
+              },
+      });
+
+      const author = display(cardOption.source, value, "edit");
+      const reader = display(cardOption.source, value, "use");
+
+      expect(author.textContent).toContain("Transcribe pages");
+      expect(author.textContent).toContain(label);
+      expect(author.textContent).not.toContain("reconnect");
+      expect(reader.textContent).toContain(
+        state === "failed" ? "Data is not ready yet." : "Waiting for data…",
+      );
+      expect(reader.textContent).not.toContain("Transcribe pages");
+      expect(reader.textContent).not.toContain("Missing map layer");
+      expect(reader.querySelector("button")).toBeNull();
+      if (action) {
+        React.act(() => buttonNamed(author, action).click());
+
+        expect(value.onRunNode).toHaveBeenCalledWith(step.id);
+      } else {
+        expect(author.querySelector("[data-pane-notice] button")).toBeNull();
+      }
+    },
+  );
+
+  it("keeps a producer read-only without Run permission", () => {
+    const value = data({
+      canStartRun: false,
+      outputOverride: { [stageOutputKey(step.id, "transcript")]: null },
+    });
+
+    const author = display(outputOption.source, value, "edit");
+
+    expect(author.textContent).toContain("Not run yet");
+    expect(author.querySelector("[data-pane-notice] button")).toBeNull();
+  });
+
   it("keeps a named card readable while its producer is being replaced and allows a new source in Edit", () => {
     const value = data({
       cards: [{ ...cardNode, data: { ...cardNode.data, artifactRef: null } }],
@@ -528,7 +596,9 @@ describe("StagePaneHost in Use", () => {
     expect(reader.textContent).toContain("No data is available");
     expect(reader.querySelector("button")).toBeNull();
     const author = display(cardOption.source, value, "edit");
-    expect(author.textContent).toContain("Data is temporarily unavailable");
+    expect(author.textContent).toContain(
+      "Choose a different source or reconnect this card.",
+    );
     expect(buttonNamed(author, "Parish register")).toBeDefined();
     expect(author.querySelector("[data-pane-menu]")).not.toBeNull();
     expect(author.querySelector("[data-pane-drag-handle]")).not.toBeNull();

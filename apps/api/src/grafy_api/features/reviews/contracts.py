@@ -132,7 +132,14 @@ class ReviewEvidenceHashes(ReviewModel):
     related: dict[str, EvidenceHash]
 
 
+ReviewInputPort = Literal["items", "candidates"]
+
+
 class ReviewDecisionsResponse(ReviewModel):
+    waiting_for: ReviewInputPort | None = Field(
+        default=None,
+        description="Wired input awaiting its first result. Evidence is unavailable until it arrives.",
+    )
     # Row-aligned strings preserve identifiers beyond a browser's numeric precision.
     item_keys: tuple[str, ...]
     group_candidate_ids: tuple[str, ...]

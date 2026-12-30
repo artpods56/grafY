@@ -53,6 +53,12 @@ queue requires unique keys. A grouped queue preserves row order within each
 key. Record Lineage is available for inspection across the steps of one Run.
 It never reassigns an orphan. See [ADR 0033](../adr/0033-table-identity-and-review-evidence.md).
 
+When a wired input has no result yet, the queue and both MCP reads name it in
+`waiting_for` (`items` or `candidates`). Counts then describe saved decisions only.
+Inspection returns no live rows, and the server withholds evidence hashes and
+blocks new decisions until the input arrives. Disconnecting optional candidates
+allows item-only evidence again. An unreadable stored result remains a conflict.
+
 The queue returns the input artifact IDs and `evidence_hashes` for current
 keys. Read `item_keys` and, in group mode, `group_candidate_ids` in item row
 order. Each `related_candidate_keys` pair gives the record key and candidate

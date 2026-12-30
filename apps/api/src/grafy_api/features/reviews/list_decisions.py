@@ -82,6 +82,7 @@ class ListDecisions:
             if status is None or matches_status_filter(queue_status, status):
                 decisions.append(record)
         return ReviewDecisionsResponse(
+            waiting_for=inputs.waiting_for,
             items_artifact_id=inputs.items_id,
             candidates_artifact_id=inputs.candidates_id,
             evidence_hashes=hashes,

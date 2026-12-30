@@ -109,6 +109,11 @@ test("Edit and Use submit to the same queue and revoking the reviewer grant stop
       ...project,
       nodes: [
         {
+          id: "matches",
+          operator_id: "table.apply_decisions",
+          config: { key_column: "seat_id" },
+        },
+        {
           id: "review",
           operator_id: "table.apply_decisions",
           config: { key_column: "seat_id", label_column: "name" },
@@ -117,29 +122,47 @@ test("Edit and Use submit to the same queue and revoking the reviewer grant stop
     });
     await agent.call("apply_project_commands", {
       project_id: projectId,
-      commands: Object.entries({ items: table, candidates }).map(
-        ([port, artifact]) => ({
-          kind: "add_origin",
-          origin: {
-            id: "review-" + port,
-            to_node: "review",
-            to_port: port,
-            value: {
-              artifact_id: artifact.artifact_id,
-              content_hash: artifact.content_hash,
-              artifact_type: "table.data",
-              schema_version: 1,
+      commands: [
+        ...Object.entries({ review: table, matches: candidates }).map(
+          ([node, artifact]) => ({
+            kind: "add_origin",
+            origin: {
+              id: node + "-items",
+              to_node: node,
+              to_port: "items",
+              value: {
+                artifact_id: artifact.artifact_id,
+                content_hash: artifact.content_hash,
+                artifact_type: "table.data",
+                schema_version: 1,
+              },
             },
+          }),
+        ),
+        {
+          kind: "add_edge",
+          edge: {
+            id: "review-candidates",
+            from_node: "matches",
+            from_port: "resolved",
+            to_node: "review",
+            to_port: "candidates",
           },
-        }),
-      ),
+        },
+      ],
     });
     const { view } = await agent.call<{ view: { id: string } }>("save_view", {
       ...project,
       view: {
         title: "Historical gazetteer",
         coordinator: { kind: "decision-queue", node_id: "review" },
+        layout: { axis: "col", first: "places", second: "matches" },
         panes: [
+          {
+            id: "matches",
+            mode: "candidates",
+            source: { kind: "decision-queue", node_id: "review" },
+          },
           {
             id: "places",
             filters: [{ column: "seat_id", op: "ne", value: "c" }],
@@ -163,7 +186,23 @@ test("Edit and Use submit to the same queue and revoking the reviewer grant stop
     await screen
       .getByRole("button", { name: "Historical gazetteer", exact: true })
       .click();
-    await expect(queue).toBeVisible();
+    const matches = browser.locator("[data-related-candidates]");
+    await expect(queue).toContainText("Not run yet");
+    await expect(matches).toContainText("Not run yet");
+    await expect(browser.locator("[data-decision-load-error]")).toHaveCount(0);
+
+    await app.screenshot("waiting-edit");
+    await app.open(useHref);
+    await expect(queue).toContainText("Waiting for data");
+    await expect(matches).toContainText("Waiting for data");
+    await expect(
+      queue.getByRole("button", { name: "Run", exact: true }),
+    ).toHaveCount(0);
+
+    await app.screenshot("waiting-use");
+    await screen.getByRole("button", { name: "Edit", exact: true }).click();
+    await matches.getByRole("button", { name: "Run", exact: true }).click();
+    await expect(row).toBeVisible();
     await expect(
       screen.getByRole("button", { name: "Data", exact: true }),
     ).toBeVisible();

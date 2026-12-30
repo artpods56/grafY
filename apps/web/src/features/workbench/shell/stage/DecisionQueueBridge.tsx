@@ -112,7 +112,8 @@ import {
 } from "./PlaceLookupSetupPopover";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import { StageHost } from "./StageHost";
-import { StagePaneHost } from "./StagePaneHost";
+import type { PendingReviewInput } from "./useDecisionQueueInputs";
+import { StagePaneHost, WaitingForOutput } from "./StagePaneHost";
 import { StageModeContext, useStageMode } from "./stage-mode";
 import { StageObservation } from "../presence/view-session-context";
 import { UseTableChrome } from "./UseTableChrome";
@@ -142,6 +143,7 @@ import { reviewBarFoldWidth } from "./review-bar-fold";
 import {
   useDecisionQueueSession,
   type DecisionOriginInput,
+  type UseDecisionQueueSessionResult,
   type FoundCandidate,
 } from "./useDecisionQueueSession";
 import {
@@ -241,6 +243,7 @@ export interface DecisionQueueBridgeProps {
   /** Its title, for the pane header and accessible name. */
   readonly nodeTitle: string;
   readonly nodeConfig: Readonly<Record<string, unknown>>;
+  readonly pendingInput?: PendingReviewInput | null;
   /** The table the queue reads: the step's `items` input. Null until it has one. */
   readonly itemsArtifactRef: ArtifactRef | null;
   /** The step's `candidates` input: related rows matched to items by key. */
@@ -745,13 +748,22 @@ export function buildReviewRowOverlay(
   };
 }
 
-function emptyFilterMessage(filter: string, searchQuery: string): string {
+function emptyFilterMessage(
+  session: UseDecisionQueueSessionResult,
+  columnFiltered: boolean,
+): string {
+  const { counts, filter, searchQuery } = session;
+  if (session.loading) return t("review.loading");
+  if (session.items.length === 0) return t("review.queue.noRows");
+  if (columnFiltered) return t("review.queue.noFilteredRows");
   if (searchQuery.trim().length > 0) {
     return t("review.queue.noMatches", { query: searchQuery.trim() });
   }
   switch (filter) {
     case "pending":
-      return t("review.queue.allReviewed");
+      return isReviewComplete(counts, filter, searchQuery)
+        ? t("review.queue.allReviewed")
+        : t("review.queue.noPending");
     case "proposed":
       return t("review.queue.noProposals");
     case "handback":
@@ -883,6 +895,7 @@ export function DecisionQueueBridge(props: DecisionQueueBridgeProps) {
         nodeId={props.nodeId}
         nodeTitle={props.nodeTitle}
         nodeConfig={props.nodeConfig}
+        pendingInput={props.pendingInput}
         itemsArtifactRef={props.itemsArtifactRef}
         candidatesArtifactRef={props.candidatesArtifactRef}
         decisionsOrigin={props.decisionsOrigin}
@@ -929,6 +942,7 @@ function DecisionQueue({
   nodeConfig,
   itemsArtifactRef,
   candidatesArtifactRef = null,
+  pendingInput = null,
   decisionsOrigin,
   canEdit,
   useMode = false,
@@ -997,6 +1011,7 @@ function DecisionQueue({
     nodeConfig,
     itemsArtifactRef,
     candidatesArtifactRef,
+    inputPending: !!pendingInput,
     decisionsOrigin,
     canEdit,
     useMode,
@@ -2046,7 +2061,6 @@ function DecisionQueue({
   );
   const paneBanners =
     duplicateCandidates ||
-    session.error ||
     session.saveError ||
     session.conflict ||
     session.orphanKeys.length > 0 ||
@@ -2055,15 +2069,6 @@ function DecisionQueue({
     lookupPreview !== null ||
     lookupError !== null ? (
       <div {...stylex.props(s.banners)}>
-        {session.error ? (
-          <p
-            data-decision-load-error=""
-            role="alert"
-            {...stylex.props(s.bannerText)}
-          >
-            {useMode ? t("review.queue.loadFailed") : session.error}
-          </p>
-        ) : null}
         {duplicateCandidates ? (
           <p role="status" {...stylex.props(s.bannerText, s.bannerWarning)}>
             {t("review.queue.duplicateCandidate")}
@@ -2203,7 +2208,7 @@ function DecisionQueue({
     activeRowIndex: activeItem?.sourceRowIndex ?? null,
     visibleRowIndices,
     rowBySourceIndex,
-    subHeader: reviewBar,
+    subHeader: session.loading ? null : reviewBar,
     subHeaderFoldWidth:
       reviewBarFoldWidth({
         compact,
@@ -2221,10 +2226,9 @@ function DecisionQueue({
     extraHeaderTools,
     menuItems: reviewMenuItems,
     banners: paneBanners,
-    emptyMessage: filters.length
-      ? t("review.queue.noFilteredRows")
-      : emptyFilterMessage(session.filter, session.searchQuery),
+    emptyMessage: emptyFilterMessage(session, filters.length > 0),
     onShowAll:
+      session.counts.all > 0 &&
       !filters.length &&
       (session.filter !== "all" || session.searchQuery.trim().length > 0)
         ? () => {
@@ -2294,6 +2298,21 @@ function DecisionQueue({
     );
   };
 
+  const loadError =
+    session.error ??
+    (pendingInput?.state === "error" ? t("review.queue.loadFailed") : null);
+  const inputNotice = loadError ? (
+    <div data-decision-load-error="" role="alert" {...stylex.props(s.notice)}>
+      {useMode ? t("review.queue.loadFailed") : loadError}
+    </div>
+  ) : pendingInput?.state === "waiting" ? (
+    <WaitingForOutput nodeId={pendingInput.nodeId} />
+  ) : session.waitingFor || pendingInput ? (
+    <div role="status" {...stylex.props(s.notice)}>
+      {session.waitingFor ? t("review.waitingForData") : t("review.loading")}
+    </div>
+  ) : null;
+
   const renderRelatedSlot = (
     pane: StagePane,
     meta: SplitPaneRenderMeta,
@@ -2314,7 +2333,9 @@ function DecisionQueue({
       }
       {...windowControls}
     >
-      {relatedModel && pane.id === relatedPane?.id ? (
+      {inputNotice ? (
+        inputNotice
+      ) : relatedModel && pane.id === relatedPane?.id ? (
         <LiveToolCandidatesPane model={relatedModel} />
       ) : (
         <div {...stylex.props(s.notice)}>
@@ -2342,7 +2363,9 @@ function DecisionQueue({
       headerLeading={<span {...stylex.props(s.title)}>{nodeTitle}</span>}
       {...windowControls}
     >
-      {useMode && (!session.config || !itemsArtifactRef) ? (
+      {inputNotice ? (
+        inputNotice
+      ) : useMode && (!session.config || !itemsArtifactRef) ? (
         <div data-decision-unconfigured="" {...stylex.props(s.notice)}>
           <h2 {...stylex.props(s.noticeTitle)}>{t("review.queue.notReady")}</h2>
           <p {...stylex.props(s.noticeBody)}>

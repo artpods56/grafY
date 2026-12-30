@@ -17,7 +17,10 @@ import {
 import { listReviewDecisions, submitReviewDecisions } from "@/lib/api/reviews";
 import { fetchArtifactJsonPayload } from "@/lib/api/artifacts";
 
-import type { ArtifactValueFilter } from "@/lib/api/contract";
+import type {
+  ArtifactValueFilter,
+  ReviewDecisionsResponse,
+} from "@/lib/api/contract";
 import { ApiError } from "@/lib/api/client";
 import { t } from "@/lib/i18n";
 import { parseLosslessJson } from "@/lib/lossless-json";
@@ -109,6 +112,7 @@ export interface UseDecisionQueueSessionInput {
   /** The step's related-candidates table, when its `candidates` port has one. */
   readonly candidatesArtifactRef?: ArtifactRef | null;
   readonly decisionsOrigin: DecisionOriginInput | null;
+  readonly inputPending?: boolean;
   readonly canEdit: boolean;
   /** In Use, hide project author controls and technical error details. */
   readonly useMode?: boolean;
@@ -126,6 +130,7 @@ export interface RelatedCandidatesState {
 }
 
 export interface UseDecisionQueueSessionResult {
+  readonly waitingFor: ReviewDecisionsResponse["waiting_for"];
   readonly loading: boolean;
   readonly error: string | null;
   /** Null when the step's `candidates` port is empty. */
@@ -438,7 +443,7 @@ export function useDecisionQueueSession(
   const candidatesId = candidatesArtifactRef?.artifact_id ?? null;
 
   const decisionsKey =
-    projectId && graphId && itemsId && config
+    projectId && graphId && itemsId && config && !input.inputPending
       ? ([
           "review-decisions",
           workspaceId,
@@ -457,6 +462,7 @@ export function useDecisionQueueSession(
     decisionsKey,
     async ([, workspace, project, node, , items, candidates]) => {
       const queue = await listReviewDecisions(workspace, project, node);
+      if (queue.waiting_for) return queue;
       if (
         queue.items_artifact_id !== items ||
         queue.candidates_artifact_id !== candidates
@@ -485,7 +491,9 @@ export function useDecisionQueueSession(
       ),
     [nodeConfig, itemsTable, config],
   );
-  const queue = decisionsSwr.data;
+  const waitingFor = decisionsSwr.data?.waiting_for ?? null;
+  const queue =
+    waitingFor || decisionsSwr.error ? undefined : decisionsSwr.data;
   const relatedIndex = React.useMemo(() => {
     if (!candidatesSwr.data || !relatedConfig || !queue) return null;
     const table = parseTablePayload(candidatesSwr.data);
@@ -1070,6 +1078,7 @@ export function useDecisionQueueSession(
   return {
     loading,
     error: failure,
+    waitingFor,
     related,
     config,
     columns: columnViews(loadedTable, config, ignored),

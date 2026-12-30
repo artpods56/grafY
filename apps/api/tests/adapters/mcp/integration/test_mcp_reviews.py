@@ -1054,3 +1054,68 @@ def test_patch_diff_inspect_propose_browser_accept_and_apply(tmp_path: Path) -> 
         row = next(row for row in page["rows"] if row["seat_id"]["display"] == "p01")
         assert row["name"]["display"] == "Accepted name"
         assert row["decision_status"]["display"] == "edited"
+
+
+def test_review_tools_wait_for_wired_candidates(tmp_path: Path) -> None:
+    with stage_for(tmp_path, "mcp-waiting.sqlite3") as stage:
+        address, table, _ = _setup_review(stage, _places(2))
+        project = {"project_id": address["project_id"]}
+        stage.ok(
+            "add_nodes",
+            {
+                **project,
+                "nodes": [
+                    {
+                        "id": "source",
+                        "operator_id": "table.apply_decisions",
+                        "config": {"key_column": "seat_id"},
+                    }
+                ],
+            },
+            token=stage.editor_token,
+        )
+        stage.ok(
+            "apply_project_commands",
+            {
+                **project,
+                "commands": [
+                    {
+                        "kind": "add_edge",
+                        "edge": {
+                            "id": "matches",
+                            "from_node": "source",
+                            "from_port": "resolved",
+                            "to_node": "review",
+                            "to_port": "candidates",
+                        },
+                    }
+                ],
+            },
+            token=stage.editor_token,
+        )
+
+        listed = cast(
+            dict[str, Any],
+            stage.ok("list_review_decisions", address, token=stage.reader_token),
+        )
+        inspected = cast(
+            dict[str, Any],
+            stage.ok(
+                "inspect_review_items",
+                {**address, "record_key": "p01"},
+                token=stage.reader_token,
+            ),
+        )
+
+        assert listed["waiting_for"] == inspected["waiting_for"] == "candidates"
+        assert inspected["items_artifact_id"] == table["artifact_id"]
+        assert listed["evidence_hashes"] == {}
+        assert inspected["items"] == []
+
+        refused = stage.tool(
+            "propose_review_decisions",
+            {**address, "proposals": [{"record_key": "p01"}]},
+            token=stage.editor_token,
+        )
+
+        assert "Waiting for the candidates input" in _error(refused)

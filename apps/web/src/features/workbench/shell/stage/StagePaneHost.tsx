@@ -136,6 +136,12 @@ const s = stylex.create({
     color: tokens.colorMuted,
     fontSize: tokens.fontSizeSm,
   },
+  pending: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: tokens.space2,
+  },
   failure: {
     minWidth: 0,
   },
@@ -519,6 +525,68 @@ function TableReviewChrome({
   return null;
 }
 
+/** A live feed with no output yet. Use keeps step names and controls private. */
+export function WaitingForOutput({ nodeId }: { readonly nodeId: string }) {
+  const data = useStagePaneData();
+  const useMode = useStageMode() === "use";
+  const node = data.nodes.find((entry) => entry.id === nodeId);
+  const instance = data.instanceStates[nodeId];
+  const state = paneRunState(instance, node?.data.execution.status);
+  const cancel = usePaneCancel(data, nodeId, state);
+  if (useMode || !node) {
+    return (
+      <PaneNotice>
+        {state === "failed"
+          ? t("review.dataNotReady")
+          : t("review.waitingForData")}
+      </PaneNotice>
+    );
+  }
+  const title = node.data.spec.title;
+  const busy = state === "running" || state === "queued";
+  const failure =
+    failureSentence(instance, title) ??
+    (state === "failed"
+      ? readFailureCopy(node.data.execution.failure ?? {}, {
+          step: title,
+          nodeId,
+        }).sentence
+      : null);
+  return (
+    <PaneNotice>
+      <span {...stylex.props(s.pending)}>
+        {failure ? null : <strong>{title}</strong>}
+        {busy ? (
+          <PaneRunStatusControl
+            nodeId={nodeId}
+            state={state}
+            progress={runProgress(data, nodeId)}
+            canStartRun={false}
+            canCancelRun={Boolean(cancel)}
+            onCancelRun={cancel}
+          />
+        ) : (
+          <>
+            <span>
+              {failure ??
+                (state === "fresh" ? t("review.noOutput") : t("status.notRun"))}
+            </span>
+            {data.canStartRun ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => data.onRunNode(nodeId)}
+              >
+                {state === "failed" ? t("review.queue.retry") : t("review.run")}
+              </Button>
+            ) : null}
+          </>
+        )}
+      </span>
+    </PaneNotice>
+  );
+}
+
 function CardBody({
   paneId,
   cardId,
@@ -584,6 +652,13 @@ function CardBody({
   // canvas, the pane reads the value the producer's run answers with.
   const value = artifactCardConnectionValue(card, data.cardEdges, data.nodes);
   const artifact = isRefSequence(value) ? value.item_refs[0] : value;
+  const feed = data.cardEdges.find((edge) => edge.target === cardId);
+  const producerId = feed?.source;
+  const port = feed?.data?.sourcePortName;
+  const producer = producerId
+    ? data.nodes.find((node) => node.id === producerId)
+    : undefined;
+  if (!artifact && producer) return <WaitingForOutput nodeId={producer.id} />;
   if (!artifact)
     return useMode ? (
       <StageUnavailable />
@@ -603,14 +678,6 @@ function CardBody({
   const isTable =
     artifact.artifact_type === "table.data" && previewKind === "table";
   const title = card.data.title?.trim() || "Card";
-  // A card that follows a step reads that step's result: it goes out of date
-  // with it, and refreshes with it.
-  const feed = data.cardEdges.find((edge) => edge.target === cardId);
-  const producerId = feed?.source;
-  const port = feed?.data?.sourcePortName;
-  const producer = producerId
-    ? data.nodes.find((node) => node.id === producerId)
-    : undefined;
   const ownsArtifact =
     producerId === undefined &&
     value !== null &&
@@ -965,6 +1032,10 @@ function OutputBody({
     artifact.artifact_type === "table.data" &&
     previewKind === "table" &&
     !historyId;
+
+  if (!artifact && !loading && node && !historyId) {
+    return <WaitingForOutput nodeId={nodeId} />;
+  }
 
   return (
     <>
